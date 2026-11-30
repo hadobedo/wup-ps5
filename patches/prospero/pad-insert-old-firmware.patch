@@ -1,0 +1,29 @@
+--- a/src/platform/ps5/pad.c
++++ b/src/platform/ps5/pad.c
+@@ -16,6 +16,7 @@
+ #include <string.h>
+ #include <sys/ioctl.h>
+ #include <unistd.h>
++#include <ps5/kernel.h>
+ 
+ #define BLOCK 0xA8
+ #define IOCTL_ADD 0xC018482AUL
+@@ -105,8 +106,18 @@
+     return pad ? (uint32_t)pad->handle : 0;
+ }
+ 
++// wup-ps5: up to firmware 5.50 libScePad's scePadVirtualDeviceInsertData sends a 16-byte request, 0x8010482C
++// { u32 handle; u64 state* } (4.51: 0x9ad0); the 24-byte one above came with 6.00 (every libScePad from 3.20 to 12.70
++// compared). The old firmwares refuse the long one, so the console has the pad but none of its input.
++#define IOCTL_INSERT_SHORT 0x8010482CUL
+ static int insert(ps_pad *pad)
+ {
++    if (kernel_get_fw_version() < 0x06000000u) {
++        struct { uint32_t handle; uint32_t pad; uint64_t state; } request = {
++            (uint32_t)pad->handle, 0, (uint64_t)(uintptr_t)pad->block
++        };
++        return ioctl(pad->fd, IOCTL_INSERT_SHORT, &request) == 0 ? 0 : (errno ? -errno : -EIO);
++    }
+     struct { uint32_t handle; uint32_t pad; uint64_t state; uint8_t zero; uint8_t pad2[7]; } request = {
+         (uint32_t)pad->handle, 0, (uint64_t)(uintptr_t)pad->block, 0, {0}
+     };

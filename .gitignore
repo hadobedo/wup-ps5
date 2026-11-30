@@ -1,0 +1,6 @@
+.cache/
+out/
+sim/clips/
+sim-data/
+scratch/
+dist/

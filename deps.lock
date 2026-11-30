@@ -1,0 +1,4 @@
+# name     file                        sha256                                                            url
+x264       x264-b35605a.tar.bz2        6eeb82934e69fd51e043bd8c5b0d152839638d1ce7aa4eea65a3fedcf83ff224  https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2
+ffmpeg     ffmpeg-9.0.2.tar.xz         8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e  https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+prospero   prospero-027039b.tar.gz     4568f306a85eea412a19c19e121b5fb118ba38d9458e215b3269e77fd5b2f357  https://github.com/Darkatek7/ProsperoSunshine/archive/027039bf9d6ce6972a23045b5f39114ff35266fb.tar.gz
