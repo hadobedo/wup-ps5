@@ -45,7 +45,7 @@ int config_set(wup_config *c, const char *k, const char *v)
     else if (!strcmp(k, "pad_sync")) c->pad_sync = as_bool(v);
     else if (!strcmp(k, "latency")) { c->latency = !strcmp(v, "lowest") ? LATENCY_LOWEST : !strcmp(v, "smooth") ? LATENCY_SMOOTH : !strcmp(v, "sharp") ? LATENCY_SHARP : LATENCY_CUSTOM; config_latency_preset(c, c->latency); }
     else if (!strcmp(k, "thread_priority")) { int p = atoi(v); c->thread_priority = !strcmp(v, "off") ? 0 : p >= 256 && p <= 767 ? p : 400; }
-    else if (!strcmp(k, "pad_encoder")) c->pad_encoder = !strcmp(v, "quality");
+    else if (!strcmp(k, "pad_encoder")) c->pad_encoder = !strcmp(v, "quality") ? 1 : !strcmp(v, "fastest") ? 2 : 0;
     else if (!strcmp(k, "pad_buffer")) { int b = atoi(v); c->pad_buffer = b < 0 ? 0 : b > 2 ? 2 : b; }
     else if (!strcmp(k, "pad_lead_us")) { int l = atoi(v); c->pad_lead_us = l < 500 ? 500 : l > 12000 ? 12000 : l; }
     else if (!strcmp(k, "layout")) c->layout = !strcmp(v, "label") || !strcmp(v, "nintendo") ? LAYOUT_LABEL : LAYOUT_POSITION;
@@ -108,7 +108,8 @@ static const char default_file[] =
     "audio = on\n"
     "\n"
     "# The console's side: its video and sending threads' priority (256 highest .. 767 lowest, 700 normal; off: leave\n"
-    "# them), and the GamePad encoder: fast (x264 superfast) or quality (veryfast, ~1/3 slower).\n"
+    "# them), and the GamePad encoder: fast (x264 superfast), quality (veryfast, ~1/3 slower) or fastest (no adaptive\n"
+    "# quantisation: ~15% quicker, but gradients and dark areas band).\n"
     "thread_priority = 400\n"
     "pad_encoder = fast\n"
     "# More x264 settings for the GamePad stream, \"key=value:key=value\" (empty: none)\n"
@@ -156,9 +157,11 @@ int config_save(const wup_config *c, const char *path)
 {
     static const char *const rumble[] = {"off", "on", "pwm"}, *const scaler[] = {"bilinear", "bicubic", "lanczos"};
     static const char *const latency[] = {"custom", "smooth", "lowest", "sharp"};
-    char v[15][40];
-    const char *keys[15] = {"capture_height", "capture_kbps", "scaler", "pad_kbps", "pad_crf", "pad_sync", "pad_buffer",
-                            "pad_lead_us", "layout", "touch", "motion", "rumble", "stick_deadzone", "stick_gain", "latency"};
+    char v[16][40];
+    static const char *const encoders[] = {"fast", "quality", "fastest"};
+    const char *keys[16] = {"capture_height", "capture_kbps", "scaler", "pad_kbps", "pad_crf", "pad_sync", "pad_buffer",
+                            "pad_lead_us", "layout", "touch", "motion", "rumble", "stick_deadzone", "stick_gain", "latency",
+                            "pad_encoder"};
     snprintf(v[0], 40, "%d", c->capture_height); snprintf(v[1], 40, "%d", c->capture_kbps);
     snprintf(v[2], 40, "%s", scaler[c->scaler % 3]); snprintf(v[3], 40, "%d", c->pad_kbps);
     snprintf(v[4], 40, "%g", c->pad_crf); snprintf(v[5], 40, "%s", c->pad_sync ? "on" : "off");
@@ -167,6 +170,7 @@ int config_save(const wup_config *c, const char *path)
     snprintf(v[10], 40, "%s", c->motion ? "on" : "off"); snprintf(v[11], 40, "%s", rumble[c->rumble % 3]);
     snprintf(v[12], 40, "%d", c->stick_deadzone); snprintf(v[13], 40, "%.2f", c->stick_gain);
     snprintf(v[14], 40, "%s", latency[c->latency % 4]);
+    snprintf(v[15], 40, "%s", encoders[c->pad_encoder % 3]);
 
     char *old = NULL; size_t len = 0;
     FILE *f = fopen(path, "r");
@@ -179,19 +183,19 @@ int config_save(const wup_config *c, const char *path)
     snprintf(tmp, sizeof tmp, "%s.new", path);
     FILE *o = fopen(tmp, "w");
     if (!o) { free(old); return -1; }
-    int done[15] = {0};
+    int done[16] = {0};
     for (char *line = old, *next; line; line = next) {
         next = strchr(line, '\n');
         if (next) *next++ = 0; else if (!*line) break;            /* (blank lines kept; nothing after the last newline) */
         const char *s = line; while (isspace((unsigned char)*s)) s++;
         int k = -1;
-        for (int i = 0; i < 15 && *s != '#'; i++) {
+        for (int i = 0; i < 16 && *s != '#'; i++) {
             size_t kl = strlen(keys[i]);
             if (!strncmp(s, keys[i], kl)) { const char *e = s + kl; while (*e == ' ' || *e == '\t') e++; if (*e == '=') { k = i; break; } }
         }
         if (k >= 0) { fprintf(o, "%s = %s\n", keys[k], v[k]); done[k] = 1; } else fprintf(o, "%s\n", line);
     }
-    for (int i = 0; i < 15; i++) if (!done[i]) fprintf(o, "%s = %s\n", keys[i], v[i]);
+    for (int i = 0; i < 16; i++) if (!done[i]) fprintf(o, "%s = %s\n", keys[i], v[i]);
     free(old);
     if (fclose(o)) return -1;
     return rename(tmp, path) ? -1 : 0;

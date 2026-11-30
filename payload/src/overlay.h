@@ -14,7 +14,7 @@ void overlay_init(wup_config *cfg, const char *path);
 // The GamePad's buttons now (WUPSTREAM_*). 1: the overlay has them (send the console a controller at rest).
 int overlay_input(uint32_t buttons, double now);
 // What has changed since the last call, for the session to apply.
-typedef struct { int quality, sync, capture, gyro; } overlay_changes;   // (gyro: recalibrate it)
+typedef struct { int quality, sync, capture, gyro, encoder; } overlay_changes;   // (gyro: recalibrate; encoder: reopen it)
 void overlay_take_changes(overlay_changes *out, double now);
 // Two short status lines shown at the top of the panel.
 void overlay_set_info(const char *line1, const char *line2);

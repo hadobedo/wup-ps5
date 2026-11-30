@@ -56,6 +56,7 @@ struct wupstream {
     double pic_t, send_at, grid_t, pace_d, pace_t, lat[120]; int lat_n, lat_i, pacing, pace_set; unsigned long paced_late, pace_late0, pace_sent0;
     int pad_cnt[6];                                       /* (wup-ps5: the pad's own counts, from its input reports) */
     uint8_t skip[1200]; int skip_len;                     /* (wup-ps5: the spare frame, for the pad: make_skip) */
+    char x264_extra[512];                                 /* (wup-ps5: kept for wupstream_set_encoder) */
     int spares_seen;                                      /* (wup-ps5: the pad's spare frames already answered) */
     double enc_sum, enc_max; unsigned long enc_n; void (*on_thread)(const char *);
     unsigned long frame_bytes_max, frame_bytes_sum, frame_bytes_n;   /* (wup-ps5: the frames' sizes, since asked last) */
@@ -190,6 +191,22 @@ static void pump(wupstream *w) {                               /* what the pad s
 }
 
 static void *sender(void *arg);
+/* the GamePad decoder's profile on top of an x264 preset (wup-ps5: shared by the open and wupstream_set_encoder) */
+static void pad_params(x264_param_t *p, const char *preset, int aq) {
+    x264_param_default_preset(p, preset, "zerolatency");
+    if (!aq) p->rc.i_aq_mode = X264_AQ_NONE;                         /* (wup-ps5: ~15% quicker, but flat areas band) */
+    static const char *drc[][2] = { { "drh-mode", "1" }, { "ref", "1" }, { "bframes", "0" }, { "cabac", "1" },
+        { "constrained-intra", "1" }, { "intra-refresh", "0" }, { "weightp", "0" }, { "8x8dct", "0" },
+        { "chroma-qp-offset", "0" }, { "mvrange", "64" }, { "partitions", "i4x4" }, { "scenecut", "0" },
+        { "keyint", "infinite" }, { "slices", "1" }, { "sliced-threads", "0" }, { "threads", "1" }, { "aud", "0" },
+        { "ipratio", "1.0" } };
+    for (unsigned i = 0; i < sizeof drc / sizeof *drc; i++) x264_param_parse(p, drc[i][0], drc[i][1]);
+}
+static void extra_params(x264_param_t *p, const char *extra) {   /* more x264 settings, "key=value:key=value" */
+    if (!extra || !*extra) return;
+    char b[512]; snprintf(b, sizeof b, "%s", extra);
+    for (char *t = strtok(b, ":"); t; t = strtok(NULL, ":")) { char *v = strchr(t, '='); if (v) *v++ = 0; x264_param_parse(p, t, v ? v : "1"); }
+}
 static int make_skip(x264_param_t p, uint8_t *out, int max);   /* (wup-ps5: below) */
 /* a GamePad's announcement for this tag: version 2 with it, or (WUP Stream's "WUPS") version 1 */
 static int beacon_ok(const uint8_t *b, int n, const char *tag) {
@@ -246,14 +263,7 @@ wupstream *wupstream_open_opts(const char *ip, int timeout_ms, const char *tag, 
         nap();
     }
     x264_param_t p;
-    x264_param_default_preset(&p, opts && opts->preset ? opts->preset : "veryfast", "zerolatency");
-    if (opts && opts->preset && !opts->aq) p.rc.i_aq_mode = X264_AQ_NONE;   /* (wup-ps5: ~1/3 quicker on busy pictures) */
-    static const char *drc[][2] = { { "drh-mode", "1" }, { "ref", "1" }, { "bframes", "0" }, { "cabac", "1" },
-        { "constrained-intra", "1" }, { "intra-refresh", "0" }, { "weightp", "0" }, { "8x8dct", "0" },
-        { "chroma-qp-offset", "0" }, { "mvrange", "64" }, { "partitions", "i4x4" }, { "scenecut", "0" },
-        { "keyint", "infinite" }, { "slices", "1" }, { "sliced-threads", "0" }, { "threads", "1" }, { "aud", "0" },
-        { "ipratio", "1.0" } };
-    for (unsigned i = 0; i < sizeof drc / sizeof *drc; i++) x264_param_parse(&p, drc[i][0], drc[i][1]);
+    pad_params(&p, opts && opts->preset ? opts->preset : "veryfast", !(opts && opts->preset && !opts->aq));
     /* constant quality (CRF), capped at 10 Mbps: above that frames get lost over the pad's Wi-Fi and its decoder falls
        behind (measured); a busy frame may borrow 3 frames' worth */
     int kbps = opts && opts->kbps > 0 ? opts->kbps : getenv("WUPSTREAM_KBPS") ? atoi(getenv("WUPSTREAM_KBPS")) : 10000;
@@ -262,10 +272,8 @@ wupstream *wupstream_open_opts(const char *ip, int timeout_ms, const char *tag, 
     p.rc.i_vbv_max_bitrate = kbps; p.rc.i_vbv_buffer_size = kbps / 60;
     p.i_log_level = getenv("WUPSTREAM_DEBUG") || (opts && opts->debug) ? X264_LOG_INFO : X264_LOG_ERROR;
     const char *extra = opts && opts->x264_extra && *opts->x264_extra ? opts->x264_extra : getenv("WUPSTREAM_X264");
-    if (extra) {                                                     /* more x264 settings, "key=value:key=value" */
-        char b[512]; snprintf(b, sizeof b, "%s", extra);
-        for (char *t = strtok(b, ":"); t; t = strtok(NULL, ":")) { char *v = strchr(t, '='); if (v) *v++ = 0; x264_param_parse(&p, t, v ? v : "1"); }
-    }
+    if (extra) snprintf(w->x264_extra, sizeof w->x264_extra, "%s", extra);
+    extra_params(&p, w->x264_extra);
     x264_param_apply_profile(&p, "high");
     if (!(w->enc = x264_encoder_open(&p)) || x264_picture_alloc(&w->pic, X264_CSP_I420, WUPSTREAM_W, WUPSTREAM_H)) { wupstream_close(w); return 0; }
     w->skip_len = make_skip(p, w->skip, (int)sizeof w->skip);         /* (wup-ps5: the pad's spare frame) */
@@ -722,4 +730,23 @@ void wupstream_set_sync(wupstream *w, int sync, int cushion, int lead_us) {
     w->cushion = w->sync && w->pad_sync ? w->sync_cushion : 2;
     w->last_hello = 0;                                               /* (the pad hears it at once) */
     pthread_mutex_unlock(&w->mu);
+}
+
+/* wup-ps5: another x264 preset while it runs (the preset can't be reconfigured): a new encoder with the running one's
+   rate settings, started with a keyframe (the pad's picture restarts there, one frame) */
+int wupstream_set_encoder(wupstream *w, const char *preset, int aq) {
+    pthread_mutex_lock(&w->mu);                                      /* (the sender encodes under this lock) */
+    x264_param_t cur, p;
+    x264_encoder_parameters(w->enc, &cur);
+    pad_params(&p, preset, aq);
+    p.i_width = cur.i_width; p.i_height = cur.i_height; p.i_csp = cur.i_csp; p.i_fps_num = cur.i_fps_num; p.i_fps_den = cur.i_fps_den;
+    p.rc.i_rc_method = cur.rc.i_rc_method; p.rc.f_rf_constant = cur.rc.f_rf_constant;
+    p.rc.i_vbv_max_bitrate = cur.rc.i_vbv_max_bitrate; p.rc.i_vbv_buffer_size = cur.rc.i_vbv_buffer_size;
+    p.i_log_level = cur.i_log_level;
+    extra_params(&p, w->x264_extra);
+    x264_param_apply_profile(&p, "high");
+    x264_t *e = x264_encoder_open(&p);
+    if (e) { x264_encoder_close(w->enc); w->enc = e; w->keyframe = 1; w->last_key = 0; }
+    pthread_mutex_unlock(&w->mu);
+    return e ? 0 : -1;
 }

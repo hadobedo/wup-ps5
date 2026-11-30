@@ -21,7 +21,8 @@ typedef struct {
     int pad_buffer;         // with pad_sync: frames waiting on the GamePad besides the one shown, 0..2 (16.7 ms each)
     int pad_lead_us;        // with pad_sync: how long before the pad's refresh the late frames should be in
     int thread_priority;    // the video and sender threads' priority on the console: 256 (highest) .. 767; 0: left at 700
-    int pad_encoder;        // 0 fast (x264 superfast, no adaptive quantisation: ~1/3 quicker), 1 quality (veryfast)
+    int pad_encoder;        // 0 fast (x264 superfast with AQ), 1 quality (veryfast with AQ), 2 fastest (superfast, no AQ:
+                            // ~15% quicker, but flat and dark areas band: "bit-crushed")
     int latency;            // LATENCY_*: a preset of pad_buffer, pad_lead_us and pad_kbps (custom: those as they are)
     int layout;
     int touch;              // the GamePad's screen as the DualSense touchpad

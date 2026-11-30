@@ -17,6 +17,7 @@ First release. Tested on a 4.51 PS5 with a Panasonic-panel GamePad.
 - **Capture reader thread** with a 3-frame queue: a decoder that falls behind skips to the next keyframe instead of
   letting Avcap2 overrun (`0x81950004`).
 - **Settings overlay** (L3 + R3 + ZL + ZR) and `config.ini`; GamePad-side settings on Minus. Gyro calibrates itself.
-- Raised thread priority (`scePthreadSetprio`), x264 *superfast* without AQ.
+- Raised thread priority (`scePthreadSetprio`). GamePad encoder selectable live in the overlay: *Fast* (x264 superfast
+  with AQ, default), *Quality* (veryfast), *Fastest* (no AQ).
 - Sending the payload again unloads it; a different build replaces it in place.
 - Control port (TCP 50002): `status`, `set`, `build`, `quit`.

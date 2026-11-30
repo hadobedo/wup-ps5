@@ -16,10 +16,10 @@
 #define COMBO (WUPSTREAM_L3 | WUPSTREAM_R3 | WUPSTREAM_ZL | WUPSTREAM_ZR)
 
 enum { I_SIZE, I_CQ, I_PKBPS, I_CRF, I_SCALER, I_SYNC, I_BUF, I_LEAD, I_LAYOUT, I_DZ, I_GAIN, I_RUMBLE, I_MOTION, I_TOUCH,
-       I_SAVE, I_CLOSE, I_PRESET, I_GYRO };
+       I_SAVE, I_CLOSE, I_PRESET, I_GYRO, I_ENC };
 static const struct { int id; const char *text; } rows[] = {
     {-1, "Picture"}, {I_SIZE, "Capture size"}, {I_CQ, "Console quality"}, {I_PKBPS, "GamePad bitrate"},
-    {I_CRF, "GamePad quality"}, {I_SCALER, "Scaling"},
+    {I_CRF, "GamePad quality"}, {I_ENC, "Encoder"}, {I_SCALER, "Scaling"},
     {-1, "Latency"}, {I_PRESET, "Preset"}, {I_BUF, "Buffer"}, {I_LEAD, "Frame lead"},   /* (screen sync: config.ini only,
                                                          pad_sync; off it undoes everything here, and a stray toggle did) */
     {-1, "Controls"}, {I_LAYOUT, "Face buttons"}, {I_DZ, "Stick deadzone"}, {I_GAIN, "Stick reach"}, {I_RUMBLE, "Rumble"},
@@ -31,7 +31,7 @@ static const struct { int id; const char *text; } rows[] = {
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static wup_config *cfg;
 static char path[600], info[2][96], note[64];
-static int open_, sel = 1, top, swallow, combo_done, chg_quality, chg_sync, chg_capture, chg_gyro, gyro_state;
+static int open_, sel = 1, top, swallow, combo_done, chg_quality, chg_sync, chg_capture, chg_gyro, chg_encoder, gyro_state;
 static double t_toggle = -1, combo_since, repeat_at, note_until, capture_due;
 static uint32_t prev;
 
@@ -90,6 +90,8 @@ static void change(int id, int dir, double now)
     case I_PKBPS: cfg->pad_kbps = clampi(cfg->pad_kbps / 1000 * 1000 + 1000 * dir, 4000, 20000); chg_quality = 1; cfg->latency = LATENCY_CUSTOM; break;
     case I_CRF: cfg->pad_crf = (float)clampi((int)(cfg->pad_crf + 0.5f) - dir, 10, 28); chg_quality = 1; cfg->latency = LATENCY_CUSTOM; break;   // (right: sharper)
     case I_SCALER: cfg->scaler = step_list(cfg->scaler, scalers, 3, dir); cfg->latency = LATENCY_CUSTOM; break;
+    case I_ENC: { static const int order[] = {2, 0, 1};        // (fastest, fast, quality: left to right)
+        cfg->pad_encoder = step_list(cfg->pad_encoder, order, 3, dir); chg_encoder = 1; break; }
     case I_SYNC: cfg->pad_sync = !cfg->pad_sync; chg_sync = 1; break;
     case I_BUF: cfg->pad_buffer = clampi(cfg->pad_buffer + dir, 0, 2); chg_sync = 1; cfg->latency = LATENCY_CUSTOM; break;
     case I_LEAD: cfg->pad_lead_us = clampi(cfg->pad_lead_us + 500 * dir, 1000, 8000); chg_sync = 1; cfg->latency = LATENCY_CUSTOM; break;
@@ -117,6 +119,7 @@ static void value(int id, char *out, size_t n)
     case I_PKBPS: snprintf(out, n, "%d Mbit/s", cfg->pad_kbps / 1000); break;
     case I_CRF: snprintf(out, n, "CRF %d", (int)(cfg->pad_crf + 0.5f)); break;   // (right: lower, sharper)
     case I_SCALER: snprintf(out, n, "%s", scaler[cfg->scaler % 3]); break;
+    case I_ENC: snprintf(out, n, "%s", cfg->pad_encoder == 1 ? "Quality" : cfg->pad_encoder == 2 ? "Fastest" : "Fast"); break;
     case I_PRESET: snprintf(out, n, "%s", cfg->latency == LATENCY_LOWEST ? "Lowest latency" : cfg->latency == LATENCY_SMOOTH ? "Smooth"
                                          : cfg->latency == LATENCY_SHARP ? "Sharp" : "Custom"); break;
     case I_SYNC: snprintf(out, n, "%s", cfg->pad_sync ? "On" : "Off"); break;
@@ -186,6 +189,7 @@ void overlay_take_changes(overlay_changes *out, double now)
 {
     pthread_mutex_lock(&mu);
     out->quality = chg_quality; out->sync = chg_sync; out->gyro = chg_gyro; chg_gyro = 0;
+    out->encoder = chg_encoder; chg_encoder = 0;
     out->capture = chg_capture && now >= capture_due;        // (a capture reopens: only once the choice has settled)
     chg_quality = chg_sync = 0;
     if (out->capture) chg_capture = 0;

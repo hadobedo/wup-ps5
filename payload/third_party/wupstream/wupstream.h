@@ -85,6 +85,9 @@ void wupstream_sync_info(wupstream *w, wupstream_sync_t *out);    /* (also resta
 void wupstream_set_quality(wupstream *w, float crf, int kbps);
 /* wup-ps5: the screen sync while it runs (as wupstream_opts: on/off, cushion 0..2, lead in us); the next hello tells the pad */
 void wupstream_set_sync(wupstream *w, int sync, int cushion, int lead_us);
+/* wup-ps5: another x264 preset ("superfast", "veryfast"; aq 0: adaptive quantisation off) while it runs: a new encoder,
+   started with a keyframe. 0, or < 0 (the old one goes on) */
+int wupstream_set_encoder(wupstream *w, const char *preset, int aq);
 wupstream *wupstream_open_opts(const char *ip, int timeout_ms, const char *tag, const wupstream_opts *opts);
 /* wup-ps5: a picture already in I420 (854 x 480), as a video decoder and swscale make it. wait = 0 returns at once and
    replaces a picture still waiting to go out (a source that runs on its own clock, such as a console's capture,

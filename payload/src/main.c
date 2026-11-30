@@ -82,7 +82,7 @@ static int control_bind(void)
 // "set <key> <value>" (pad_crf, pad_kbps, capture_kbps, pad_lead_us, pad_buffer, capture_height, scaler 0-2): applied by
 // the running session (for trying settings
 // without a restart; config.ini is not changed)
-static atomic_int set_crf_x100, set_pad_kbps, set_capture_kbps, set_lead, set_buffer, set_height, set_scaler;
+static atomic_int set_crf_x100, set_pad_kbps, set_capture_kbps, set_lead, set_buffer, set_height, set_scaler, set_encoder;
 static void *control_main(void *arg)
 {
     (void)arg;
@@ -104,6 +104,7 @@ static void *control_main(void *arg)
             else if (!strcmp(key, "pad_buffer")) atomic_store(&set_buffer, (int)val + 1);   /* (+1: 0 is a value) */
             else if (!strcmp(key, "capture_height")) atomic_store(&set_height, (int)val);
             else if (!strcmp(key, "scaler")) atomic_store(&set_scaler, (int)val + 1);       /* 0 bilinear, 1 bicubic, 2 lanczos */
+            else if (!strcmp(key, "pad_encoder")) atomic_store(&set_encoder, (int)val + 1); /* 0 fast, 1 quality, 2 fastest */
             else key[0] = 0;
             snprintf(reply, sizeof reply, key[0] ? "wup-ps5: %s = %g from now on (config.ini unchanged)\n" : "wup-ps5: unknown setting\n", key, val);
             if (key[0]) plat_log("control: set %s %g\n", key, val);
@@ -191,6 +192,12 @@ static void session(wupstream *w)
             overlay_changes oc;
             overlay_take_changes(&oc, now);
             if (oc.gyro) { motion_init(&map.motion); plat_log("motion: recalibrating the gyro (overlay)\n"); }
+            const int en = atomic_exchange(&set_encoder, 0);
+            if (en) { cfg.pad_encoder = (en - 1) % 3; oc.encoder = 1; }
+            if (oc.encoder) {                                         // (a new x264 with that preset: one keyframe)
+                const int rc = wupstream_set_encoder(w, cfg.pad_encoder == 1 ? "veryfast" : "superfast", cfg.pad_encoder != 2);
+                plat_log("encoder: %s%s\n", cfg.pad_encoder == 1 ? "quality" : cfg.pad_encoder == 2 ? "fastest" : "fast", rc ? " (refused: kept the old one)" : "");
+            }
             if (crf || kb || oc.quality) wupstream_set_quality(w, cfg.pad_crf, cfg.pad_kbps);
             // "lowest" (no frame waiting on the pad): when the pad reports a decoder stall or a lost frame, a frame waits
             // there for the next 15 s, then none again (a busy stretch, a Wi-Fi hiccup)
@@ -315,7 +322,7 @@ int main(int argc, char **argv)
 
     plat_notify("wup-ps5 " VERSION ": open the PS5 app on the Wii U GamePad");
     wupstream_opts o = {cfg.pad_crf, cfg.pad_kbps, cfg.x264_extra, 0, cfg.pad_sync, cfg.pad_buffer, cfg.pad_lead_us,
-                        cfg.thread_priority ? boost : NULL, cfg.pad_encoder ? "veryfast" : "superfast", cfg.pad_encoder ? 1 : 0};
+                        cfg.thread_priority ? boost : NULL, cfg.pad_encoder == 1 ? "veryfast" : "superfast", cfg.pad_encoder != 2};
     while (!atomic_load(&quit_all)) {
         set_status("waiting for a GamePad");
         wupstream *w = wupstream_open_opts(cfg.pad_ip[0] ? cfg.pad_ip : NULL, 2000, APP_TAG, &o);

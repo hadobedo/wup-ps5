@@ -52,9 +52,9 @@ overlay writes the file.
 
 | | |
 |---|---|
-| Picture | `capture_height` 540 (720+ is too heavy on 4.51), `pad_kbps` 14000 (max 20000), `pad_crf` 14 (lower: sharper), `scaler` lanczos |
+| Picture | `capture_height` 540 (720+ is too heavy on 4.51), `pad_kbps` 14000 (max 20000), `pad_crf` 14 (lower: sharper), `scaler` lanczos, `pad_encoder` fast/quality/fastest |
 | Controls | `layout` position/label, `stick_deadzone`, `stick_gain`, `rumble` off/on/pwm, `touch`, `motion`, `audio` |
-| Advanced | `pad_ip`, `pad_sync`, `pad_buffer`, `pad_lead_us`, `capture_kbps`, `pad_encoder`, `thread_priority`, `x264_extra` (commented in `config.ini`) |
+| Advanced | `pad_ip`, `pad_sync`, `pad_buffer`, `pad_lead_us`, `capture_kbps`, `thread_priority`, `x264_extra` (commented in `config.ini`) |
 
 The gyro calibrates itself while you play; *Gyro* in the overlay starts over.
 
