@@ -5,7 +5,7 @@
 `wup-ps5` grabs the PS5's output through Avcap2 (the same hardware encoder Remote Play uses) at 960×540, downscales it to the GamePad's native 854×480, re-encodes it in the GamePad decoder's H.264 profile and streams it over UDP. The GamePad's
 inputs are forwarded as a virtual DualSense.
 
-**Firmware:** 4.00–4.51 (tested on 4.51). 9.60–13.60 untested, 5.xx-8.xx unsupported (for now, see below).
+**Firmware:** 4.00–4.51 (tested on 4.51). 9.20–13.60 untested, 5.xx-8.xx unsupported (for now, see below).
 
 **Help me (and [ProsperoSunshine](https://github.com/Darkatek7/ProsperoSunshine)) add support for more firmwares!** Each
 one needs its Avcap2 video record layout and pad input request, read from that firmware's own libraries;
