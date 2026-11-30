@@ -12,10 +12,11 @@ First release. Tested on a 4.51 PS5 with a Panasonic-panel GamePad.
 - **Screen sync:** the GamePad's refresh is phase-locked to the stream by trimming the last line of each frame, as
   the stock firmware locks the pad to a Wii U. Frames are sent a steady delay after capture.
 - **Presets:** *Smooth* (one frame buffered), *Lowest latency* (none buffered; a late frame repeats the last picture
-  via an all-skip spare frame) and *Sharp* (720p, one frame buffered).
+  via an all-skip spare frame) and *Sharp* (one frame buffered, CRF 12 at up to 18 Mbit/s). All capture 540p: 720p
+  costs ~20 ms a frame on 4.51, past a refresh.
 - **Capture reader thread** with a 3-frame queue: a decoder that falls behind skips to the next keyframe instead of
   letting Avcap2 overrun (`0x81950004`).
 - **Settings overlay** (L3 + R3 + ZL + ZR) and `config.ini`; GamePad-side settings on Minus. Gyro calibrates itself.
-- Raised thread priority (`scePthreadSetprio`), x264 *superfast* without AQ, deblocking skipped at 720p+.
+- Raised thread priority (`scePthreadSetprio`), x264 *superfast* without AQ.
 - Sending the payload again unloads it; a different build replaces it in place.
 - Control port (TCP 50002): `status`, `set`, `build`, `quit`.

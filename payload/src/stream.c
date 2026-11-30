@@ -156,9 +156,8 @@ static void *video_main(void *arg)
     dec->flags |= AV_CODEC_FLAG_LOW_DELAY;
     dec->flags2 |= AV_CODEC_FLAG2_FAST;
     dec->thread_count = 1;                                      /* (frame threads would add a frame of delay each) */
-    /* 720p and up: no deblocking (the picture is shrunk to 854x480 anyway, where its effect hardly shows; it is a large
-       part of decoding: 720p was the PS5's bottleneck, ~10 ms a frame on 4.51) */
-    if (s->cfg->capture_height >= 720) dec->skip_loop_filter = AVDISCARD_ALL;
+    /* (deblocking stays on at every size: skipping it saved ~11% of decoding but left the console encoder's block
+       edges in a 720p picture, which a 1.5x shrink does not hide: visibly blocky, 2026-11-30) */
     if (avcodec_open2(dec, codec, NULL) < 0) { plat_log("video: the H.264 decoder did not open\n"); atomic_store(&s->lost, 1); goto done; }
 
     double last_ask = 0, ms_sum = 0, dec_sum = 0, dec_max = 0, sc_sum = 0, sc_max = 0;

@@ -20,7 +20,8 @@ enum { I_SIZE, I_CQ, I_PKBPS, I_CRF, I_SCALER, I_SYNC, I_BUF, I_LEAD, I_LAYOUT, 
 static const struct { int id; const char *text; } rows[] = {
     {-1, "Picture"}, {I_SIZE, "Capture size"}, {I_CQ, "Console quality"}, {I_PKBPS, "GamePad bitrate"},
     {I_CRF, "GamePad quality"}, {I_SCALER, "Scaling"},
-    {-1, "Latency"}, {I_PRESET, "Preset"}, {I_SYNC, "Screen sync"}, {I_BUF, "Buffer"}, {I_LEAD, "Frame lead"},
+    {-1, "Latency"}, {I_PRESET, "Preset"}, {I_BUF, "Buffer"}, {I_LEAD, "Frame lead"},   /* (screen sync: config.ini only,
+                                                         pad_sync; off it undoes everything here, and a stray toggle did) */
     {-1, "Controls"}, {I_LAYOUT, "Face buttons"}, {I_DZ, "Stick deadzone"}, {I_GAIN, "Stick reach"}, {I_RUMBLE, "Rumble"},
     {I_MOTION, "Motion"}, {I_GYRO, "Gyro"}, {I_TOUCH, "Touch screen"},
     {-1, ""}, {I_SAVE, "Save as default"}, {I_CLOSE, "Close"},
@@ -117,7 +118,7 @@ static void value(int id, char *out, size_t n)
     case I_CRF: snprintf(out, n, "CRF %d", (int)(cfg->pad_crf + 0.5f)); break;   // (right: lower, sharper)
     case I_SCALER: snprintf(out, n, "%s", scaler[cfg->scaler % 3]); break;
     case I_PRESET: snprintf(out, n, "%s", cfg->latency == LATENCY_LOWEST ? "Lowest latency" : cfg->latency == LATENCY_SMOOTH ? "Smooth"
-                                         : cfg->latency == LATENCY_SHARP ? "Sharp (720p)" : "Custom"); break;
+                                         : cfg->latency == LATENCY_SHARP ? "Sharp" : "Custom"); break;
     case I_SYNC: snprintf(out, n, "%s", cfg->pad_sync ? "On" : "Off"); break;
     case I_BUF: snprintf(out, n, "%d frame%s", cfg->pad_buffer, cfg->pad_buffer == 1 ? "" : "s"); break;
     case I_LEAD: snprintf(out, n, "%.1f ms", cfg->pad_lead_us / 1000.0); break;

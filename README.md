@@ -48,7 +48,7 @@ overlay writes the file.
 
 - **Smooth** (default): one frame buffered on the GamePad. No judder, one refresh (16.7 ms) more delay.
 - **Lowest latency:** nothing buffered. A frame that's late shows the previous picture once more instead of tearing.
-- **Sharp:** 720p capture, one frame buffered. Sharper, ~15 ms more delay (720p decoding is the PS5's bottleneck).
+- **Sharp:** one frame buffered, the GamePad stream at CRF 12 / 18 Mbit/s. Crisper, as quick as Smooth.
 
 | | |
 |---|---|
