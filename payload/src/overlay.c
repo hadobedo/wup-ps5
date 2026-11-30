@@ -98,12 +98,16 @@ static void change_value(int id, int dir, double now)
             for (int k = 0; k < 3; k++) if (order[k] == cfg->latency) i = k;
             cfg->latency = order[(i + (dir > 0 ? 1 : 2)) % 3];
         }
-        config_latency_preset(cfg, cfg->latency); chg_sync = chg_quality = 1; chg_capture = 1; capture_due = now + 0.8; break;
+        {   const int enc = cfg->pad_encoder;
+            config_latency_preset(cfg, cfg->latency); chg_sync = chg_quality = 1; chg_capture = 1; capture_due = now + 0.8;
+            if (cfg->pad_encoder != enc) chg_encoder = 1;     // (the presets set the encoder too: Fast)
+        }
+        break;
     case I_PKBPS: cfg->pad_kbps = clampi(cfg->pad_kbps / 1000 * 1000 + 1000 * dir, 4000, 20000); chg_quality = 1; cfg->latency = LATENCY_CUSTOM; break;
     case I_CRF: cfg->pad_crf = (float)clampi((int)(cfg->pad_crf + 0.5f) - dir, 10, 28); chg_quality = 1; cfg->latency = LATENCY_CUSTOM; break;   // (right: sharper)
     case I_SCALER: cfg->scaler = step_list(cfg->scaler, scalers, 3, dir); cfg->latency = LATENCY_CUSTOM; break;
     case I_ENC: { static const int order[] = {2, 0, 1};        // (fastest, fast, quality: left to right)
-        cfg->pad_encoder = step_list(cfg->pad_encoder, order, 3, dir); chg_encoder = 1; break; }
+        cfg->pad_encoder = step_list(cfg->pad_encoder, order, 3, dir); chg_encoder = 1; cfg->latency = LATENCY_CUSTOM; break; }
     case I_SYNC: cfg->pad_sync = !cfg->pad_sync; chg_sync = 1; break;
     case I_BUF: cfg->pad_buffer = clampi(cfg->pad_buffer + dir, 0, 2); chg_sync = 1; cfg->latency = LATENCY_CUSTOM; break;
     case I_LEAD: cfg->pad_lead_us = clampi(cfg->pad_lead_us + 500 * dir, 1000, 8000); chg_sync = 1; cfg->latency = LATENCY_CUSTOM; break;

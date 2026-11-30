@@ -39,9 +39,12 @@ Status shows it: `screen sync locked, late frames +600 us from the aim, pad line
 
 | Preset | Capture | Waiting on the pad | Lead | GamePad stream | Feel |
 |---|---|---|---|---|---|
-| Smooth (default) | 720p | 1 frame | 3 ms | 20 Mbit/s, CRF 14 | no glitches; one refresh (16.7 ms) more delay |
-| Lowest latency | 540p | none | 7 ms | 16 Mbit/s, CRF 14 | ~13 ms quicker; a frame is added for 15 s whenever the pad stumbles |
-| Sharp | 720p | 1 frame | 3 ms | 20 Mbit/s, CRF 12 | as Smooth, crisper |
+| Smooth (default) | 720p | 1 frame | 3 ms | 16 Mbit/s, CRF 15 | no glitches; one refresh (16.7 ms) more delay |
+| Lowest latency | 540p | none | 7 ms | 14 Mbit/s, CRF 15 | ~13 ms quicker; a frame is added for 15 s whenever the pad stumbles |
+| Sharp | 720p | 1 frame | 3 ms | 18 Mbit/s, CRF 13 | as Smooth, crisper |
+
+All three set the Fast encoder (x264 superfast with AQ). In sustained heavy scenes 720p at 20 Mbit/s on Quality went
+over a refresh on 4.51 (decode 13/25 ms, encode 15/19 ms avg/worst), so the presets stay a notch below that.
 
 On a good link a GamePad took 20 Mbit/s and frames up to ~38 KB without a loss (measured live, 2026-11-30). On 4.51
 the console's CPU is the limit: at busy scenes 720p costs ~8 ms to decode and scale and the GamePad encode ~8 ms
