@@ -40,22 +40,13 @@ place. Or: `echo quit | nc <ps5-ip> 50002`.
 | Home + TV | leave the stream |
 | − on the waiting screen | GamePad-side settings (sync on/off, brightness) |
 
-## Settings
+## Settings & Presets
 
-Change them live in the overlay (L3 + R3 + ZL + ZR) or in `/data/wup-ps5/config.ini`. *Save as default* in the
-overlay writes the file.
+- **Smooth** (default): 720p capture, 20 Mbit/s, CRF 14, one frame buffered
+- **Lowest latency:** 540p capture, 16 Mbit/s at CRF 14, nothing buffered
+- **Sharp:** Same as **Smooth** but at CRF 12. Crisper, as quick as Smooth.
 
-- **Smooth** (default): 720p capture, one frame buffered on the GamePad, 20 Mbit/s at CRF 14. No judder, one refresh (16.7 ms) more delay.
-- **Lowest latency:** 540p capture, nothing buffered, 16 Mbit/s at CRF 14. A frame that's late shows the previous picture once more instead of tearing.
-- **Sharp:** as Smooth at CRF 12. Crisper, as quick as Smooth.
-
-| | |
-|---|---|
-| Picture | `capture_height` 720 (1080 is too heavy on 4.51), `pad_kbps` 20000 (max), `pad_crf` 14 (lower: sharper), `scaler` lanczos, `pad_encoder` fast/quality/fastest |
-| Controls | `layout` position/label, `stick_deadzone`, `stick_gain`, `rumble` off/on/pwm, `touch`, `motion`, `audio` |
-| Advanced | `pad_ip`, `pad_sync`, `pad_buffer`, `pad_lead_us`, `capture_kbps`, `thread_priority`, `x264_extra` (commented in `config.ini`) |
-
-The gyro calibrates itself while you play; *Gyro* in the overlay starts over.
+The gyro calibrates itself once when you connect; *Gyro* button in the overlay re-calibrates it.
 
 `echo status | nc <ps5-ip> 50002` shows capture, sync, timings and the GamePad's counters; `set <key> <value>` changes a
 setting until the next start. Log: `/data/wup-ps5/log.txt`. Internals: [docs/technical.md](docs/technical.md).
