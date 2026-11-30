@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# A release from the current build: dist/wup-ps5-<version>/ and its .zip, with SHA256SUMS. Build first:
+# A release from the current build: dist/wup-ps5-<version>/ (wup-ps5.elf and ps5.wup are what a release attaches). Build first:
 #   ./scripts/build.sh ps5 && ./scripts/build-gamepad.sh && scripts/package.sh
 # Refuses to package anything that names this machine (home folders, LAN addresses, e-mail addresses).
 set -euo pipefail
@@ -31,5 +31,5 @@ While streaming: L3 + R3 + ZL + ZR held for half a second opens the settings; Ho
 Settings file: /data/wup-ps5/config.ini on the PS5.  Status: echo status | nc <ps5-ip> 50002
 Sources, licences and details: README.md (GPL-3.0; the GamePad app's receiver is MPL-2.0).
 TXT
-(cd dist && sha256sum "wup-ps5-$ver"/* > "wup-ps5-$ver/SHA256SUMS" && zip -qr "wup-ps5-$ver.zip" "wup-ps5-$ver")
-echo "packaged $d.zip"; cat "$d/SHA256SUMS"
+(cd "$d" && sha256sum wup-ps5.elf ps5.wup > SHA256SUMS)
+echo "packaged $d (release files: wup-ps5.elf, ps5.wup)"; cat "$d/SHA256SUMS"

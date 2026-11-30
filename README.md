@@ -73,7 +73,7 @@ setting until the next start. Log: `/data/wup-ps5/log.txt`. Internals: [docs/tec
 ./scripts/build.sh all         # out/ps5/wup-ps5.elf, out/host/wup-ps5-sim (Docker: ps5-payload-sdk, deps in deps.lock)
 ./scripts/build-gamepad.sh     # out/gamepad/ps5.wup (host LLVM + Pillow; fetches libwup)
 sim/test.sh                    # end-to-end against a GamePad protocol simulator
-./scripts/package.sh           # dist/wup-ps5-<version>.zip
+./scripts/package.sh           # dist/wup-ps5-<version>/ (wup-ps5.elf, ps5.wup)
 ```
 
 ## Credits
