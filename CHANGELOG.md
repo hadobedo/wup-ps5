@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+- **No more hitching in busy scenes.** The GamePad encoder ran under the lock the decoder hands pictures over with, and
+  waited for each frame's send time before encoding the next: at fast camera turns the decoder overran and skipped to
+  keyframes, and the send delay climbed to its 30 ms cap. The encoder now has its own thread and its own copy of the
+  picture; the sender only sends. A refresh with no new frame gets the all-skip frame instead of a second encode.
+- **Send delay recovers in ~20 s** after a busy stretch (was ~3 minutes), never below what the last 20 s needed.
+- **Presets use the headroom:** Smooth 720p, 20 Mbit/s, CRF 14; Sharp the same at CRF 12; Lowest latency 540p,
+  16 Mbit/s, CRF 14.
+- **Capture stays at its size after a video mode change** (a game starting, HDR): it came back at 1080p.
+- **Gyro calibrates once:** it recalibrated and announced it every few seconds of play.
+- **Overlay:** holding a button against the end of a row no longer rebuilds the GamePad encoder every 80 ms (the pad
+  could drop out).
+
 ## 0.1.0
 
 First release. Tested on a 4.51 PS5 with a Panasonic-panel GamePad.

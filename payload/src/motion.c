@@ -157,7 +157,10 @@ void motion_feed(motion_t *s, const int accel_raw[3], const int gyro_raw[3], flo
     memcpy(accel_g, a, sizeof a);
     if (dt > 0.0f) {
         if (dt > 0.1f) dt = 0.1f;
-        calibrate(s, a, r, dt);
+        /* (wup-ps5: once calibrated, no more: every later solve differs a little (its scale by more than the 2% that
+           counts as a change, from noise alone), so it saved and announced "calibrated" again every few seconds of
+           play. The overlay's Gyro row starts a new calibration: motion_init) */
+        if (!s->cal.valid) calibrate(s, a, r, dt);
         rest_bias(s, a, r, dt);
     }
     for (int i = 0; i < 3; i++) r[i] -= s->bias[i];

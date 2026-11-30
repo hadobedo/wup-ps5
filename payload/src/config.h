@@ -3,7 +3,7 @@
 // optional; config.c writes a commented file with the defaults on the first start.
 #ifndef WUP_PS5_CONFIG_H
 #define WUP_PS5_CONFIG_H
-#define WUP_PS5_VERSION "0.1.0"
+#define WUP_PS5_VERSION "0.2.0"
 
 enum { LAYOUT_POSITION, LAYOUT_LABEL };           // face buttons by place (A = Circle) or by name (A = Cross)
 enum { RUMBLE_OFF, RUMBLE_ON, RUMBLE_PWM };
@@ -47,9 +47,10 @@ int config_set(wup_config *c, const char *key, const char *value);
 // missing key added at the end. 0, or < 0.
 int config_save(const wup_config *c, const char *path);
 // A latency preset's values into c (LATENCY_CUSTOM leaves them).
-//   smooth: 1 frame waiting on the pad, 3 ms lead, 14 Mbit/s, CRF 14: no glitches, a refresh (16.7 ms) more delay
-//   lowest: none waiting, 7 ms lead, 14 Mbit/s, CRF 16 (frames a little smaller); a late frame: the pad shows the last
-//           picture once more (its spare frame) instead of tearing
+//   smooth: 720p, 1 frame waiting on the pad, 3 ms lead, 20 Mbit/s, CRF 14: no glitches, a refresh (16.7 ms) more delay
+//   lowest: 540p, none waiting, 7 ms lead, 16 Mbit/s, CRF 14; a late frame: the pad shows the last picture once more
+//           (its spare frame) instead of tearing
+//   sharp:  as smooth at CRF 12
 // With no frame waiting (any preset) the session adds one for 15 s whenever the pad stumbles (a stall, a lost frame,
 // a keyframe it had to ask for).
 void config_latency_preset(wup_config *c, int preset);

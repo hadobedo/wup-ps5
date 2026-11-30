@@ -184,6 +184,22 @@ int cap_open(cap **out, const wup_config *cfg)
     const uint32_t avg = (uint32_t)(cfg->capture_kbps > 0 ? cfg->capture_kbps : 8000) * 1000u;
     ps_capture_set_opening_bitrate(avg, avg / 100 * 112);
     int rc = ps_capture_open_or_fall_back(&c->session);
+    // A refused open falls back to 1080p, as for a size the console doesn't do. But while the output changes mode (a
+    // game starting, HDR) every open is refused (0x8195000a, the output's mode reads 0) and the one that gets through
+    // afterwards was 1080p: twice the decoding, the rest of the session (2026-11-30). The output has settled once an
+    // open works, so the size asked for once more.
+    if (!rc && c->session && res < 4 && ps_capture_video_resolution() != res) {
+        plat_log("capture: it came up at 1080p after refused opens (the output was changing): %dp again\n", cfg->capture_height);
+        ps_capture_close(c->session); c->session = NULL;
+        ps_capture_set_video_mode(res, 1);
+        ps_capture_set_opening_bitrate(avg, avg / 100 * 112);
+        rc = ps_capture_open(&c->session);
+        if (rc || !c->session) {
+            plat_log("capture: %dp refused (rc %d): 1080p\n", cfg->capture_height, rc);
+            c->session = NULL;
+            rc = ps_capture_open_or_fall_back(&c->session);
+        }
+    }
     if (rc || !c->session) {
         const char *step = "";
         const int raw = ps_capture_last_failure(&step);

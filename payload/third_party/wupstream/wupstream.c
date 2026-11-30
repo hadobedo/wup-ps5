@@ -53,7 +53,8 @@ struct wupstream {
     double src_t, src_sum, src_per, last_send, over_since; int src_n; unsigned long filled, dropped, keys_sent;
     /* wup-ps5: even sending (sync): the picture's capture time, the 60 Hz grid fitted to those, the delay after it each
        frame goes out at, its source (capture -> encoded, the last 120), the frames that missed it */
-    double pic_t, send_at, grid_t, pace_d, pace_t, lat[120]; int lat_n, lat_i, pacing, pace_set; unsigned long paced_late, pace_late0, pace_sent0;
+    double pic_t, send_at, grid_t, pace_d, pace_t, lat[120]; int lat_n, lat_i, pacing, pace_set;
+    double pace_peak[4]; int pace_peak_i;                 /* (wup-ps5: the target of each of the last 4 checks, 20 s) */ unsigned long paced_late, pace_late0, pace_sent0;
     int pad_cnt[6];                                       /* (wup-ps5: the pad's own counts, from its input reports) */
     uint8_t skip[1200]; int skip_len;                     /* (wup-ps5: the spare frame, for the pad: make_skip) */
     char x264_extra[512];                                 /* (wup-ps5: kept for wupstream_set_encoder) */
@@ -61,6 +62,15 @@ struct wupstream {
     double enc_sum, enc_max; unsigned long enc_n; void (*on_thread)(const char *);
     unsigned long frame_bytes_max, frame_bytes_sum, frame_bytes_n;   /* (wup-ps5: the frames' sizes, since asked last) */
     pthread_t thread; pthread_mutex_t mu; pthread_cond_t cv;  /* the sender; mu guards everything here */
+    /* wup-ps5: the encoder runs on its own copy of the picture (epic) under enc_mu, not mu: the program hands over its
+       next picture while this one encodes (under mu, its decoding waited for the encoding: the two in series, over a
+       refresh at busy scenes, so its queue overran and it dropped frames to the next keyframe: hitches, 2026-11-30) */
+    x264_picture_t epic; pthread_mutex_t enc_mu;
+    /* wup-ps5: and on its own thread, as each picture comes: the sender takes the frame ready (enc_ready) and only sends.
+       While the sender encoded, each frame's wait for its sending time held up the next one's encoding, which made the
+       even sending's delay longer, which held up the next one longer still: up to 30 ms with a fifth of the frames late
+       at busy scenes (2026-11-30). A refresh with no new frame gets the spare frame (all skip: the last picture again). */
+    pthread_t enc_thread; int enc_started, enc_ready, enc_busy, enc_len, enc_idr, drop_req; double enc_pic_t, enc_done_t; int64_t enc_pts;
     int fresh, took, have_pic, quit, started, sent, repeats;
     struct { uint32_t frame; int len, idr; uint8_t *data; } kept[8];   /* the last frames, to send lost packets again */
     int resent, drop, rumble, rumble_sent, mic, light, light_pad;   /* light: the backlight, 1..6 | keep << 7 (in every hello) */
@@ -191,6 +201,7 @@ static void pump(wupstream *w) {                               /* what the pad s
 }
 
 static void *sender(void *arg);
+static void *enc_main(void *arg);
 /* the GamePad decoder's profile on top of an x264 preset (wup-ps5: shared by the open and wupstream_set_encoder) */
 static void pad_params(x264_param_t *p, const char *preset, int aq) {
     x264_param_default_preset(p, preset, "zerolatency");
@@ -275,7 +286,8 @@ wupstream *wupstream_open_opts(const char *ip, int timeout_ms, const char *tag, 
     if (extra) snprintf(w->x264_extra, sizeof w->x264_extra, "%s", extra);
     extra_params(&p, w->x264_extra);
     x264_param_apply_profile(&p, "high");
-    if (!(w->enc = x264_encoder_open(&p)) || x264_picture_alloc(&w->pic, X264_CSP_I420, WUPSTREAM_W, WUPSTREAM_H)) { wupstream_close(w); return 0; }
+    if (!(w->enc = x264_encoder_open(&p)) || x264_picture_alloc(&w->pic, X264_CSP_I420, WUPSTREAM_W, WUPSTREAM_H)
+        || x264_picture_alloc(&w->epic, X264_CSP_I420, WUPSTREAM_W, WUPSTREAM_H)) { wupstream_close(w); return 0; }
     w->skip_len = make_skip(p, w->skip, (int)sizeof w->skip);         /* (wup-ps5: the pad's spare frame) */
     w->slices = malloc(WUPSTREAM_W * WUPSTREAM_H * 2);
     w->keyframe = 1;
@@ -293,8 +305,9 @@ wupstream *wupstream_open_opts(const char *ip, int timeout_ms, const char *tag, 
         int v = (w->report[6 + 2 * i] | w->report[7 + 2 * i] << 8) - 0x800;
         w->center[i] = v > -300 && v < 300 ? v : 0;
     }
-    pthread_mutex_init(&w->mu, NULL); pthread_cond_init(&w->cv, NULL);
-    w->started = !pthread_create(&w->thread, NULL, sender, w);
+    pthread_mutex_init(&w->mu, NULL); pthread_cond_init(&w->cv, NULL); pthread_mutex_init(&w->enc_mu, NULL);
+    w->enc_started = !pthread_create(&w->enc_thread, NULL, enc_main, w);
+    w->started = w->enc_started && !pthread_create(&w->thread, NULL, sender, w);
     if (!w->started) { wupstream_close(w); return 0; }
     return w;
 }
@@ -392,40 +405,30 @@ static void send_picture(wupstream *w, int at_once) {
            Never on older readings: that empties its queue. */
         if (w->wait_prev > w->cushion) { slot += w->vper; w->skips++; w->wait_prev = -1; w->wait_cur = 7; w->wait_t = slot; }
         w->next = slot;
-        /* the program has until 5 ms before then to hand over its next picture (the encoder's time); else the last one again */
-        while ((t2 = now()) < w->next - 0.005 && !w->quit) {
+        /* the encoder has until 1 ms before then to have the next frame ready; else the last picture again */
+        while ((t2 = now()) < w->next - 0.001 && !w->quit) {
             pump(w);                                                     /* (what the pad says, as it comes: the timing is in it) */
             pthread_mutex_unlock(&w->mu);
-            if (w->next - 0.005 - t2 > 0.002) nap();
+            if (w->next - 0.001 - t2 > 0.002) nap();
             pthread_mutex_lock(&w->mu);
         }
     }
-    w->took = w->fresh;
-    double t = now();
-    int key = w->keyframe && t - w->last_key > 0.25;                /* (asked for at 200 Hz while one is on its way) */
-    w->pic.i_type = key ? X264_TYPE_IDR : X264_TYPE_AUTO; w->pic.i_pts = w->frame;
-    if (key) { w->keyframe = 0; w->last_key = t; }
-    static FILE *dump;
-    if (!dump && getenv("WUPSTREAM_DUMP")) dump = fopen(getenv("WUPSTREAM_DUMP"), "wb");
-    x264_nal_t *nal; int nn;
-    x264_picture_t out;
-    const double te = now();
-    if (x264_encoder_encode(w->enc, &nal, &nn, &w->pic, &out) < 0) return;
-    { const double d = (now() - te) * 1000; w->enc_sum += d; w->enc_n++; if (d > w->enc_max) w->enc_max = d; }
-    int idr = 0;
-    for (int i = 0; dump && i < nn; i++) fwrite(nal[i].p_payload, 1, nal[i].i_payload, dump);
-    const int len = slice_data(nal, nn, w->slices, &idr);           /* slices: payload only, unescaped */
-    if ((unsigned long)len > w->frame_bytes_max) w->frame_bytes_max = (unsigned long)len;
-    w->frame_bytes_sum += (unsigned long)len; w->frame_bytes_n++;
+    /* wup-ps5: the frame the encoder has ready, or (none, or a repeat asked for: at_once 2) the spare frame */
+    w->took = at_once != 2 && w->enc_ready;
+    if (!w->took && (!w->skip_len || !w->frame)) return;            /* (nothing to repeat yet) */
+    const uint8_t *src = w->took ? w->slices : w->skip;
+    const int len = w->took ? w->enc_len : w->skip_len, idr = w->took ? w->enc_idr : 0;
+    if (w->took) { w->frame_bytes_sum += (unsigned long)len; w->frame_bytes_n++; if ((unsigned long)len > w->frame_bytes_max) w->frame_bytes_max = (unsigned long)len; }
     { int j = w->frame % 8;                                           /* kept, for packets the pad asks for again */
       uint8_t *d = realloc(w->kept[j].data, len ? len : 1);
-      if (d) { memcpy(d, w->slices, len); w->kept[j].data = d; w->kept[j].frame = w->frame; w->kept[j].len = len; w->kept[j].idr = idr; } }
+      if (d) { memcpy(d, src, len); w->kept[j].data = d; w->kept[j].frame = w->frame; w->kept[j].len = len; w->kept[j].idr = idr; } }
     if (w->took && w->pacing) {                                      /* wup-ps5: capture -> encoded, for the delay */
-        double l = now() - w->pic_t;
+        double l = w->enc_done_t - w->enc_pic_t;
         if (l >= 0 && l < 0.1) { w->lat[w->lat_i] = l; w->lat_i = (w->lat_i + 1) % 120; if (w->lat_n < 120) w->lat_n++; }
         if (w->send_at && now() > w->send_at + 0.0005) w->paced_late++;
     }
-    if (w->took) { w->fresh = 0; w->sent++; pthread_cond_broadcast(&w->cv); } else if (!at_once) w->repeats++;   /* (the program goes on) */
+    if (w->took) { w->enc_ready = 0; pthread_cond_broadcast(&w->cv); }   /* (the encoder goes on with the next) */
+    if (w->took) w->sent++; else if (!at_once) w->repeats++;   /* (fresh was cleared when the picture was taken) */   /* (the program goes on) */
     pthread_mutex_unlock(&w->mu);
     while ((t2 = now()) < w->next) if (w->next - t2 > 0.002) nap();
     if (w->rumble || w->rumble_sent) { char r[4] = { 'R', (char)w->rumble, 0, 0 }; put(w, r, 4); w->rumble_sent = w->rumble; }   /* (the motor stops 100 ms after the last "on") */
@@ -454,7 +457,9 @@ static void send_picture(wupstream *w, int at_once) {
    but only once it has stayed so for half a second, as a late one soon after evens it out by itself (each correction
    shows: a picture twice, or one left out). */
 static void send_synced(wupstream *w) {
-    while (!w->quit && !w->gone && !w->fresh && now() - w->last_send < w->vper * (1.25 + w->cushion)) {
+    /* (wup-ps5: a picture still being encoded is coming: up to 20 ms more for it) */
+    while (!w->quit && !w->gone && !w->enc_ready
+           && now() - w->last_send < w->vper * (1.25 + w->cushion) + (w->fresh || w->enc_busy ? 0.020 : 0)) {
         pump(w);
         pthread_mutex_unlock(&w->mu);
 #ifdef _WIN32
@@ -473,26 +478,26 @@ static void send_synced(wupstream *w) {
        short hitch instead of two half a second apart */
     int answer_spare = 0;
     if (w->pad_cnt[5] != w->spares_seen) { answer_spare = w->cushion == 0 && w->pad_cnt[5] > w->spares_seen; w->spares_seen = w->pad_cnt[5]; }
-    if (w->fresh && !w->keyframe && (answer_spare || (w->over_since && t - w->over_since > 0.5))) {
-        w->fresh = 0; w->dropped++; pthread_cond_broadcast(&w->cv);
-        w->wait_prev = -1; w->wait_cur = 7; w->wait_t = t; w->last_send = t; w->over_since = 0;
-        return;
+    /* (wup-ps5: the frame ready is a reference for the next, so the encoder leaves out the picture after it instead) */
+    if (w->enc_ready && !w->keyframe && !w->drop_req && (answer_spare || (w->over_since && t - w->over_since > 0.5))) {
+        w->drop_req = 1;
+        w->wait_prev = -1; w->wait_cur = 7; w->wait_t = t; w->over_since = 0;
     }
     /* Even sending: the decoding and encoding before this take 8 to 13 ms and more on the console, varying from frame
        to frame, and the pad's screen sync locks to when frames arrive: so a frame goes out at a fixed delay after its
        capture, on a 60 Hz grid fitted to the capture times (they come from 1 ms polling), the delay covering all but
        the slowest fiftieth of the frames (measured: capture -> encoded, the last 120). A slower one goes at once. */
     w->send_at = 0;
-    if (w->fresh && w->pic_t > 0) {
+    if (w->enc_ready && w->enc_pic_t > 0) {
         double per = w->src_per > 0 ? w->src_per : 1 / 60.0, want = w->grid_t + per;
-        if (!w->grid_t || fabs(w->pic_t - want) > per / 2) w->grid_t = w->pic_t;    /* (a start, or the source jumped) */
-        else w->grid_t = want + (w->pic_t - want) / 16;
+        if (!w->grid_t || fabs(w->enc_pic_t - want) > per / 2) w->grid_t = w->enc_pic_t;    /* (a start, or the source jumped) */
+        else w->grid_t = want + (w->enc_pic_t - want) / 16;
         /* The delay starts generous and comes down slowly: every change moves every frame's arrival on the pad, and its
            screen sync follows easily when frames come earlier (its refresh gets shorter: room to spare) but only
            ~0.2 ms a second when they come later (its last line is near its longest at 59.94 Hz). Late frames, sent at
            once, are what its sync aims at, so a delay too short had it chasing them out of lock (a third of the frames
            late at 9.7 ms, measured on 4.51), and one that rose to catch up did the same. So: 16 ms; after 5 s the
-           slowest of the last 120 plus 2 ms; then down 0.25 ms every 5 s while under 0.5% are late, up 0.5 ms (rare)
+           slowest of the last 120 plus 2 ms; then down (toward the target, up to 2 ms every 5 s) while under 0.5% are late, up 0.5 ms (rare)
            over 2%. A frame later than that goes at once (the pad's spare frame covers it). */
         if (!w->pace_d) { w->pace_d = 0.016; w->pace_t = t; }
         /* With a frame buffered on the pad (cushion 1+) a late frame still has a refresh to spare, so the delay need
@@ -511,11 +516,22 @@ static void send_synced(wupstream *w) {
             double s[120]; memcpy(s, w->lat, sizeof s); qsort(s, 120, sizeof *s, cmp_dbl);
             double target = buffered ? s[111] + 0.001 : s[119] + 0.002;
             target = target > 0.030 ? 0.030 : target;
+            /* down no further than the second highest target of the last 20 s: the last 2 s alone (120 frames) let a calm
+               moment take it down and the next burst of action come late (6% late at 720p, 2026-11-30) */
+            w->pace_peak[w->pace_peak_i] = target; w->pace_peak_i = (w->pace_peak_i + 1) % 4;
+            double pk[4]; memcpy(pk, w->pace_peak, sizeof pk); qsort(pk, 4, sizeof *pk, cmp_dbl);
+            const double floor_d = pk[2];                            /* (the second highest: one stray frame doesn't hold it up) */
             if (target > w->pace_d + 0.001) { w->pace_d = target; w->pace_t = t; w->pace_late0 = w->paced_late; w->pace_sent0 = w->sent; }
             else {
             const unsigned long up = buffered ? 12 : 50, down = buffered ? 33 : 200;   /* (over 8% / 2% late: up; under 3% / 0.5%: down) */
             if (sent > 100 && late * up > sent && w->pace_d < 0.030) w->pace_d += 0.0005;
-            else if (sent > 100 && late * down < sent && w->pace_d > 0.006) w->pace_d -= 0.00025;
+            /* Down: toward the measured target (the second highest of the last 20 s) at up to 2 ms every 5 s (the pad's sync follows frames that come earlier
+               easily: its refresh gets shorter), then on by 0.25 ms. (0.25 ms only took ~3 minutes to come back from
+               a busy scene's 30 ms to 20, all of it input lag: 720p, 2026-11-30) */
+            else if (sent > 100 && late * down < sent && w->pace_d > 0.006) {
+                const double d = w->pace_d - floor_d > 0.002 ? 0.002 : w->pace_d - floor_d > 0.00025 ? w->pace_d - floor_d : 0.00025;
+                w->pace_d -= d;
+            }
             w->pace_t = t; w->pace_late0 = w->paced_late; w->pace_sent0 = w->sent;
             }
         }
@@ -526,9 +542,56 @@ static void send_synced(wupstream *w) {
     w->send_at = 0;
     w->last_send = now();
     if (w->wait_prev >= 0 && w->wait_prev < w->cushion && !w->keyframe && w->extra == 0) {
-        send_picture(w, 1); w->filled++;
+        send_picture(w, 2); w->filled++;
         w->wait_prev = -1; w->wait_cur = 7; w->wait_t = now();
     }
+}
+/* wup-ps5: the encoder: each picture as it comes, into w->slices for the sender (one at a time: it waits until the
+   sender has taken the last). A picture the sender asked to leave out (drop_req) is not encoded. */
+static void *enc_main(void *arg) {
+    wupstream *w = arg;
+    if (w->on_thread) w->on_thread("encoder");
+    static FILE *dump;
+    if (!dump && getenv("WUPSTREAM_DUMP")) dump = fopen(getenv("WUPSTREAM_DUMP"), "wb");
+    pthread_mutex_lock(&w->mu);
+    while (!w->quit) {
+        if (!w->fresh || w->enc_ready || w->gone) { pthread_cond_wait(&w->cv, &w->mu); continue; }
+        if (w->drop_req && !w->keyframe) {
+            w->drop_req = 0; w->fresh = 0; w->dropped++; w->last_send = now(); pthread_cond_broadcast(&w->cv);
+            continue;
+        }
+        const double t = now();
+        const int key = w->keyframe && t - w->last_key > 0.25;      /* (asked for at 200 Hz while one is on its way) */
+        if (key) { w->keyframe = 0; w->last_key = t; }
+        for (int p = 0; p < 3; p++)                                  /* the picture taken: the program may hand over the next */
+            memcpy(w->epic.img.plane[p], w->pic.img.plane[p], (size_t)w->pic.img.i_stride[p] * (p ? WUPSTREAM_H / 2 : WUPSTREAM_H));
+        w->epic.i_type = key ? X264_TYPE_IDR : X264_TYPE_AUTO; w->epic.i_pts = w->enc_pts++;
+        const double pic_t = w->pic_t;
+        w->fresh = 0; w->enc_busy = 1; pthread_cond_broadcast(&w->cv);
+        pthread_mutex_lock(&w->enc_mu);
+        pthread_mutex_unlock(&w->mu);
+        x264_nal_t *nal; int nn; x264_picture_t out;
+        const double te = now();
+        const int enc_ok = x264_encoder_encode(w->enc, &nal, &nn, &w->epic, &out) >= 0;
+        {   /* (WUPSTREAM_ENC_SLOW_MS: a slower encoder, as the console's at busy scenes, to test the sending against) */
+            static double slow = -1; if (slow < 0) slow = getenv("WUPSTREAM_ENC_SLOW_MS") ? atof(getenv("WUPSTREAM_ENC_SLOW_MS")) / 1000 : 0;
+            if (slow > 0) { double u = te + slow * (0.8 + 0.4 * rand() / RAND_MAX); while (now() < u) ; }
+        }
+        const double done = now();
+        int idr = 0;
+        const int len = enc_ok ? slice_data(nal, nn, w->slices, &idr) : 0;   /* slices: payload only, unescaped */
+        for (int i = 0; enc_ok && dump && i < nn; i++) fwrite(nal[i].p_payload, 1, nal[i].i_payload, dump);
+        pthread_mutex_unlock(&w->enc_mu);
+        pthread_mutex_lock(&w->mu);
+        w->enc_busy = 0;
+        if (enc_ok && len > 0) {
+            const double d = (done - te) * 1000; w->enc_sum += d; w->enc_n++; if (d > w->enc_max) w->enc_max = d;
+            w->enc_len = len; w->enc_idr = idr; w->enc_pic_t = pic_t; w->enc_done_t = done; w->enc_ready = 1;
+        } else if (key) w->keyframe = 1;                             /* (again with the next picture) */
+        pthread_cond_broadcast(&w->cv);
+    }
+    pthread_mutex_unlock(&w->mu);
+    return NULL;
 }
 static void *sender(void *arg) {
     wupstream *w = arg;
@@ -536,10 +599,10 @@ static void *sender(void *arg) {
     pthread_mutex_lock(&w->mu);
     while (!w->quit) {
         pump(w);
-        if (!w->have_pic || w->gone) { pthread_mutex_unlock(&w->mu); nap(); pthread_mutex_lock(&w->mu); continue; }
+        if (!w->have_pic || w->gone || (!w->frame && !w->enc_ready)) { pthread_mutex_unlock(&w->mu); nap(); pthread_mutex_lock(&w->mu); continue; }
         if (w->sync && w->pad_sync) send_synced(w);
         else send_picture(w, 0);
-        while (w->extra > 0 && !w->quit) { w->extra--; send_picture(w, 1); }
+        while (w->extra > 0 && !w->quit) { w->extra--; send_picture(w, 2); }
     }
     pthread_mutex_unlock(&w->mu);
     return NULL;
@@ -562,7 +625,7 @@ int wupstream_frame(wupstream *w, const void *pixels, int stride, int format) {
                 V[y / 2 * w->pic.img.i_stride[2] + x / 2] = (uint8_t)(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128);
             }
         }
-    w->fresh = w->have_pic = 1;
+    w->fresh = w->have_pic = 1; pthread_cond_broadcast(&w->cv);   /* (wup-ps5: the encoder) */
     while (w->fresh && !w->gone) pthread_cond_wait(&w->cv, &w->mu);  /* until it has gone out: this paces the program */
     int r = w->gone ? -1 : 0;
     pthread_mutex_unlock(&w->mu);
@@ -581,7 +644,7 @@ int wupstream_frame_i420_at(wupstream *w, const uint8_t *const planes[3], const 
         int rows = p ? WUPSTREAM_H / 2 : WUPSTREAM_H, cols = p ? WUPSTREAM_W / 2 : WUPSTREAM_W;
         for (int y = 0; y < rows; y++) memcpy(w->pic.img.plane[p] + y * w->pic.img.i_stride[p], planes[p] + y * strides[p], (size_t)cols);
     }
-    w->fresh = w->have_pic = 1;
+    w->fresh = w->have_pic = 1; pthread_cond_broadcast(&w->cv);   /* (the encoder) */
     w->pic_t = captured > 0 ? captured : now();
     {   /* the program's frame rate: the steady intervals between pictures (a hitch's gap left out), averaged over 2 s */
         double t = w->pic_t, d = t - w->src_t;
@@ -685,10 +748,14 @@ void wupstream_close(wupstream *w) {
         pthread_mutex_lock(&w->mu); w->quit = 1; pthread_cond_broadcast(&w->cv); pthread_mutex_unlock(&w->mu);
         pthread_join(w->thread, NULL);
     }
+    if (w->enc_started) {
+        pthread_mutex_lock(&w->mu); w->quit = 1; pthread_cond_broadcast(&w->cv); pthread_mutex_unlock(&w->mu);
+        pthread_join(w->enc_thread, NULL);
+    }
     if (w->pad.sin_addr.s_addr) for (int i = 0; i < 3; i++) put(w, "Q", 1);
     if (getenv("WUPSTREAM_DEBUG") && w->cam) fprintf(stderr, "wupstream: camera: %d frames not in step (not passed on), %d restarts asked for\n", w->cam_lost, w->cam_restarts);
     if (getenv("WUPSTREAM_DEBUG")) fprintf(stderr, "wupstream: %u frames, %d refreshes skipped for the pad's decoder, refresh %.3f ms, %d refreshes filled with the last picture again, %d packets sent again\n", w->frame, w->skips, w->vper * 1000, w->repeats, w->resent);
-    if (w->enc) { x264_picture_clean(&w->pic); x264_encoder_close(w->enc); }
+    if (w->enc) { x264_picture_clean(&w->pic); x264_picture_clean(&w->epic); x264_encoder_close(w->enc); }
     for (int i = 0; i < 8; i++) free(w->kept[i].data);
     closesocket(w->sock); free(w->slices); free(w);
 }
@@ -714,13 +781,13 @@ void wupstream_sync_info(wupstream *w, wupstream_sync_t *out) {
 
 /* wup-ps5 */
 void wupstream_set_quality(wupstream *w, float crf, int kbps) {
-    pthread_mutex_lock(&w->mu);                                      /* (the encoder runs under this lock) */
+    pthread_mutex_lock(&w->enc_mu);                                  /* (the encoder runs under this lock) */
     x264_param_t p;
     x264_encoder_parameters(w->enc, &p);
     if (crf > 0) p.rc.f_rf_constant = crf;
     if (kbps > 0) { p.rc.i_vbv_max_bitrate = kbps; p.rc.i_vbv_buffer_size = kbps / 60; }
     x264_encoder_reconfig(w->enc, &p);
-    pthread_mutex_unlock(&w->mu);
+    pthread_mutex_unlock(&w->enc_mu);
 }
 void wupstream_set_sync(wupstream *w, int sync, int cushion, int lead_us) {
     pthread_mutex_lock(&w->mu);
@@ -735,7 +802,7 @@ void wupstream_set_sync(wupstream *w, int sync, int cushion, int lead_us) {
 /* wup-ps5: another x264 preset while it runs (the preset can't be reconfigured): a new encoder with the running one's
    rate settings, started with a keyframe (the pad's picture restarts there, one frame) */
 int wupstream_set_encoder(wupstream *w, const char *preset, int aq) {
-    pthread_mutex_lock(&w->mu);                                      /* (the sender encodes under this lock) */
+    pthread_mutex_lock(&w->enc_mu);                                  /* (the sender encodes under this lock) */
     x264_param_t cur, p;
     x264_encoder_parameters(w->enc, &cur);
     pad_params(&p, preset, aq);
@@ -746,7 +813,8 @@ int wupstream_set_encoder(wupstream *w, const char *preset, int aq) {
     extra_params(&p, w->x264_extra);
     x264_param_apply_profile(&p, "high");
     x264_t *e = x264_encoder_open(&p);
-    if (e) { x264_encoder_close(w->enc); w->enc = e; w->keyframe = 1; w->last_key = 0; }
-    pthread_mutex_unlock(&w->mu);
+    if (e) { x264_encoder_close(w->enc); w->enc = e; }
+    pthread_mutex_unlock(&w->enc_mu);
+    if (e) { pthread_mutex_lock(&w->mu); w->keyframe = 1; w->last_key = 0; pthread_mutex_unlock(&w->mu); }   /* (mu after enc_mu, never inside it) */
     return e ? 0 : -1;
 }

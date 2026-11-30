@@ -9,10 +9,10 @@
 void config_defaults(wup_config *c)
 {
     memset(c, 0, sizeof *c);
-    c->capture_height = 540;
+    c->capture_height = 720;
     c->capture_kbps = 20000;
     c->scaler = SCALER_LANCZOS;
-    c->pad_kbps = 14000;
+    c->pad_kbps = 20000;
     c->pad_crf = 14;
     c->pad_sync = 1;
     c->pad_buffer = 1;
@@ -67,17 +67,17 @@ int config_set(wup_config *c, const char *k, const char *v)
 static const char default_file[] =
     "# wup-ps5 settings. Lines are \"key = value\"; delete this file to get the defaults back.\n"
     "\n"
-    "# What the console's encoder captures: 360, 540, 720 or 1080. It is decoded and scaled to the GamePad's 854x480,\n"
-    "# so 540 is plenty; 1080 costs more CPU. Some firmwares only take 1080 (it falls back by itself).\n"
-    "capture_height = 540\n"
+    "# What the console's encoder captures: 360, 540, 720 or 1080. It is decoded and scaled to the GamePad's 854x480:\n"
+    "# 720 is sharper than 540 and still fits; 1080 costs too much CPU. Some firmwares only take 1080 (it falls back).\n"
+    "capture_height = 720\n"
     "# The console's encoder. Its picture is only decoded here, so a high rate costs no Wi-Fi: below firmware 11 it sets\n"
     "# the quality (20000 and up: the finest the capture takes, QP 21/25; 8000: 27/31, blockier).\n"
     "capture_kbps = 20000\n"
     "# Down to the GamePad's 854x480: lanczos (sharpest), bicubic, bilinear (softest, cheapest)\n"
     "scaler = lanczos\n"
     "\n"
-    "# The stream to the GamePad (up to 20000 kbit/s; a good link took 14000 without a loss). Lower crf = sharper.\n"
-    "pad_kbps = 14000\n"
+    "# The stream to the GamePad (up to 20000 kbit/s; a good link took 20000 without a loss). Lower crf = sharper.\n"
+    "pad_kbps = 20000\n"
     "pad_crf = 14\n"
     "# Fixed GamePad address, if broadcast discovery does not work on your network (e.g. 192.168.x.y)\n"
     "pad_ip =\n"
@@ -87,10 +87,12 @@ static const char default_file[] =
     "# pad as a cushion against Wi-Fi hiccups: 0 is the quickest (a late frame then costs a keyframe and a short stutter),\n"
     "# 1 adds 16.7 ms and rides most hiccups out, 2 is how it ran without pad_sync. Raise pad_lead_us (e.g. 5000) if\n"
     "# the status shows many repeats or fills.\n"
-    "# latency: smooth (1 frame waiting on the pad, CRF 14) or lowest (none waiting, CRF 16, 7 ms lead; a late frame\n"
-    "# shows the last picture once more instead of tearing: ~14 ms quicker) set pad_buffer, pad_lead_us, pad_kbps and\n"
-    "# pad_crf (both 14 Mbit/s); sharp: 1 frame waiting, CRF 12 at up to 18 Mbit/s (crisper, as quick as smooth). All 540p;\n"
-    "# custom: the values below as they are.\n"
+    "# latency (a preset of capture_height, pad_buffer, pad_lead_us, pad_kbps and pad_crf):\n"
+    "#   smooth: 720p, 1 frame waiting on the pad, 20 Mbit/s, CRF 14\n"
+    "#   lowest: 540p, none waiting, 7 ms lead, 16 Mbit/s, CRF 14 (a late frame shows the last picture once more\n"
+    "#           instead of tearing: ~14 ms quicker)\n"
+    "#   sharp:  as smooth at CRF 12 (crisper, as quick)\n"
+    "#   custom: the values in this file as they are.\n"
     "latency = smooth\n"
     "pad_sync = on\n"
     "pad_buffer = 1\n"
@@ -143,14 +145,16 @@ void config_load(wup_config *c, const char *path)
 
 void config_latency_preset(wup_config *c, int preset)
 {
-    // (14 Mbit/s for both: a GamePad on a good link took 10.6 Mbit/s and 32 KB frames without a loss, measured)
-    // (all three capture 540p with Lanczos at the console's full quality: 720p's decoding took ~20 ms a frame with the
-    //  encode on 4.51, past a refresh: stutter, stalls, a scrolling picture. Sharp spends the GamePad's bitrate instead)
-    if (preset != LATENCY_CUSTOM) { c->capture_height = 540; c->scaler = SCALER_LANCZOS; c->capture_kbps = 20000; }
-    if (preset == LATENCY_SHARP) { c->pad_buffer = 1; c->pad_lead_us = 3000; c->pad_kbps = 18000; c->pad_crf = 12; }
-    if (preset == LATENCY_SMOOTH) { c->pad_buffer = 1; c->pad_lead_us = 3000; c->pad_kbps = 14000; c->pad_crf = 14; }
-    if (preset == LATENCY_LOWEST) { c->pad_buffer = 0; c->pad_lead_us = 7000; c->pad_kbps = 14000; c->pad_crf = 16; }   /* (7 ms: late
-                                                         frames 0.42/s against 0.86 at 5 and 0.36 at 9, measured on 4.51) */
+    // (0.2.0: with the GamePad encoder on its own thread, 720p at 20 Mbit/s and CRF 12-14 ran locked and nearly
+    //  without late frames on 4.51 (decode + scale ~8 ms, encode ~8 ms at busy scenes; 0.1.0 had them in series under
+    //  one lock, ~20 ms, past a refresh). Lowest latency stays at 540p: 720p's busiest frames decode up to ~17 ms,
+    //  and with nothing buffered those would come late. 20 Mbit/s frames (up to ~38 KB) went over the pad's Wi-Fi
+    //  without a loss, measured)
+    if (preset != LATENCY_CUSTOM) { c->scaler = SCALER_LANCZOS; c->capture_kbps = 20000; }
+    if (preset == LATENCY_SHARP) { c->capture_height = 720; c->pad_buffer = 1; c->pad_lead_us = 3000; c->pad_kbps = 20000; c->pad_crf = 12; }
+    if (preset == LATENCY_SMOOTH) { c->capture_height = 720; c->pad_buffer = 1; c->pad_lead_us = 3000; c->pad_kbps = 20000; c->pad_crf = 14; }
+    if (preset == LATENCY_LOWEST) { c->capture_height = 540; c->pad_buffer = 0; c->pad_lead_us = 7000; c->pad_kbps = 16000; c->pad_crf = 14; }   /* (7 ms:
+                                                         late frames 0.42/s against 0.86 at 5 and 0.36 at 9, measured on 4.51) */
 }
 
 int config_save(const wup_config *c, const char *path)

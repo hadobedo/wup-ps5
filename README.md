@@ -45,13 +45,13 @@ place. Or: `echo quit | nc <ps5-ip> 50002`.
 Change them live in the overlay (L3 + R3 + ZL + ZR) or in `/data/wup-ps5/config.ini`. *Save as default* in the
 overlay writes the file.
 
-- **Smooth** (default): one frame buffered on the GamePad. No judder, one refresh (16.7 ms) more delay.
-- **Lowest latency:** nothing buffered. A frame that's late shows the previous picture once more instead of tearing.
-- **Sharp:** one frame buffered, the GamePad stream at CRF 12 / 18 Mbit/s. Crisper, as quick as Smooth.
+- **Smooth** (default): 720p capture, one frame buffered on the GamePad, 20 Mbit/s at CRF 14. No judder, one refresh (16.7 ms) more delay.
+- **Lowest latency:** 540p capture, nothing buffered, 16 Mbit/s at CRF 14. A frame that's late shows the previous picture once more instead of tearing.
+- **Sharp:** as Smooth at CRF 12. Crisper, as quick as Smooth.
 
 | | |
 |---|---|
-| Picture | `capture_height` 540 (720+ is too heavy on 4.51), `pad_kbps` 14000 (max 20000), `pad_crf` 14 (lower: sharper), `scaler` lanczos, `pad_encoder` fast/quality/fastest |
+| Picture | `capture_height` 720 (1080 is too heavy on 4.51), `pad_kbps` 20000 (max), `pad_crf` 14 (lower: sharper), `scaler` lanczos, `pad_encoder` fast/quality/fastest |
 | Controls | `layout` position/label, `stick_deadzone`, `stick_gain`, `rumble` off/on/pwm, `touch`, `motion`, `audio` |
 | Advanced | `pad_ip`, `pad_sync`, `pad_buffer`, `pad_lead_us`, `capture_kbps`, `thread_priority`, `x264_extra` (commented in `config.ini`) |
 

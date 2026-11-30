@@ -73,7 +73,19 @@ static int step_list(int v, const int *list, int n, int dir)
 }
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+static void change_value(int id, int dir, double now);
+// A press that leaves the value as it was (held against the end of a row) changes nothing: before, each repeat of a held
+// press opened the GamePad encoder again (a keyframe every 80 ms, 22 in a row on 2026-11-30, and the pad went down)
 static void change(int id, int dir, double now)
+{
+    wup_config before; memcpy(&before, cfg, sizeof before);
+    const int q = chg_quality, sy = chg_sync, ca = chg_capture, en = chg_encoder; const double due = capture_due;
+    change_value(id, dir, now);
+    if (id != I_GYRO && !memcmp(&before, cfg, sizeof before)) {
+        chg_quality = q; chg_sync = sy; chg_capture = ca; chg_encoder = en; capture_due = due;
+    }
+}
+static void change_value(int id, int dir, double now)
 {
     static const int sizes[] = {360, 540, 720, 1080}, cq[] = {8000, 12000, 20000}, scalers[] = {SCALER_LANCZOS, SCALER_BICUBIC, SCALER_BILINEAR};
     switch (id) {

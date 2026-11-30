@@ -37,14 +37,17 @@ this by locking the pad's refresh to the console: Nintendo's display driver (the
 Status shows it: `screen sync locked, late frames +600 us from the aim, pad line 412, ... dropped 2 filled 3 keyframes 1`.
 **Presets** (`latency`, and the overlay's Latency > Preset):
 
-| Preset | Waiting on the pad | Lead | GamePad stream | Feel |
-|---|---|---|---|---|
-| Smooth (default) | 1 frame | 3 ms | 14 Mbit/s, CRF 14 | no glitches; one refresh (16.7 ms) more delay |
-| Lowest latency | none | 7 ms | 14 Mbit/s, CRF 16 | ~13 ms quicker; a frame is added for 15 s whenever the pad stumbles |
+| Preset | Capture | Waiting on the pad | Lead | GamePad stream | Feel |
+|---|---|---|---|---|---|
+| Smooth (default) | 720p | 1 frame | 3 ms | 20 Mbit/s, CRF 14 | no glitches; one refresh (16.7 ms) more delay |
+| Lowest latency | 540p | none | 7 ms | 16 Mbit/s, CRF 14 | ~13 ms quicker; a frame is added for 15 s whenever the pad stumbles |
+| Sharp | 720p | 1 frame | 3 ms | 20 Mbit/s, CRF 12 | as Smooth, crisper |
 
-The GamePad stream goes up to 20 Mbit/s in the overlay. On a good link a GamePad took 10.6 Mbit/s and frames up to
-32 KB without a loss (measured live, 2026-11-30); 14 Mbit/s is the presets' cap. On 4.51 the console's CPU is the
-limit for the capture: 540p costs ~8 ms a frame (decode, scale, encode), 720p 18-25 ms, more than a refresh.
+On a good link a GamePad took 20 Mbit/s and frames up to ~38 KB without a loss (measured live, 2026-11-30). On 4.51
+the console's CPU is the limit: at busy scenes 720p costs ~8 ms to decode and scale and the GamePad encode ~8 ms
+(Fast) to ~10 ms (Quality). Since 0.2.0 the two run in parallel (the encoder on its own thread, the sender only sending),
+so each has to fit a refresh, not their sum; 0.1.0 ran them in series and 720p stuttered. Lowest latency stays at 540p,
+as 720p's busiest frames decode in up to ~17 ms and with nothing buffered those come late.
 
 **Buffer 0 and the spare frame.** The pad's decoder works a few rows ahead of the scan. A frame that lands as a scan
 starts is drawn mid-refresh (tearing, a "rolled" picture); a refresh with nothing queued stops the decoder until a
