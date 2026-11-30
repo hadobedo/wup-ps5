@@ -9,7 +9,7 @@
 void config_defaults(wup_config *c)
 {
     memset(c, 0, sizeof *c);
-    c->capture_height = 720;
+    c->capture_height = 540;
     c->capture_kbps = 20000;
     c->scaler = SCALER_LANCZOS;
     c->pad_kbps = 16000;
@@ -68,8 +68,9 @@ static const char default_file[] =
     "# wup-ps5 settings. Lines are \"key = value\"; delete this file to get the defaults back.\n"
     "\n"
     "# What the console's encoder captures: 360, 540, 720 or 1080. It is decoded and scaled to the GamePad's 854x480:\n"
-    "# 720 is sharper than 540 and still fits; 1080 costs too much CPU. Some firmwares only take 1080 (it falls back).\n"
-    "capture_height = 720\n"
+    "# 540 fits busy games; 720 is sharper but busy scenes can be too much to decode; 1080 is. Some firmwares only take\n"
+    "# 1080 (it falls back).\n"
+    "capture_height = 540\n"
     "# The console's encoder. Its picture is only decoded here, so a high rate costs no Wi-Fi: below firmware 11 it sets\n"
     "# the quality (20000 and up: the finest the capture takes, QP 21/25; 8000: 27/31, blockier).\n"
     "capture_kbps = 20000\n"
@@ -88,10 +89,11 @@ static const char default_file[] =
     "# 1 adds 16.7 ms and rides most hiccups out, 2 is how it ran without pad_sync. Raise pad_lead_us (e.g. 5000) if\n"
     "# the status shows many repeats or fills.\n"
     "# latency (a preset of capture_height, pad_buffer, pad_lead_us, pad_kbps, pad_crf and pad_encoder, all Fast):\n"
-    "#   smooth: 720p, 1 frame waiting on the pad, 16 Mbit/s, CRF 15\n"
+    "#   smooth: 540p, 1 frame waiting on the pad, 16 Mbit/s, CRF 15\n"
     "#   lowest: 540p, none waiting, 7 ms lead, 14 Mbit/s, CRF 15 (a late frame shows the last picture once more\n"
     "#           instead of tearing: ~14 ms quicker)\n"
-    "#   sharp:  720p, 1 frame waiting, 18 Mbit/s, CRF 13 (crisper, as quick as smooth)\n"
+    "#   sharp:  720p (console quality 12000), 1 frame waiting, 18 Mbit/s, CRF 13: crisper, for lighter games; fast\n"
+    "#           panning in a busy one can be too much to decode\n"
     "#   custom: the values in this file as they are.\n"
     "latency = smooth\n"
     "pad_sync = on\n"
@@ -148,11 +150,14 @@ void config_latency_preset(wup_config *c, int preset)
     // (0.2.0: with the GamePad encoder on its own thread, decoding and encoding each have a refresh to themselves, so
     //  720p fits on 4.51 at busy scenes (decode + scale ~8 ms, encode ~5-8 ms on Fast). Not with room for sustained
     //  heavy ones at 20 Mbit/s on the Quality encoder: decode 13/25 ms, encode 15/19 ms (avg/worst), the decoder behind
-    //  and the delay at its cap (measured on 4.51). So the presets take the Fast encoder, the GamePad stream a notch
-    //  below its 20 Mbit/s, and Lowest latency (nothing buffered to ride a slow frame out) 540p)
+    //  and the delay at its cap (measured on 4.51). Panning in a busy game, the console's 720p frames ran up to 268 KB
+    //  (4.51 holds a QP, no rate: QP 21/25) and decoded in 16/30 ms: the decoder fell behind 29 times in 109 s on Fast;
+    //  at QP 24/28 (capture_kbps 12000) still 12/23 ms. 540p at QP 21/25: 5.6/7.1 ms, locked, ~2% late. So: the Fast
+    //  encoder, the GamePad stream a notch below its 20 Mbit/s, 540p, and only Sharp at 720p, at QP 24/28, for
+    //  lighter games)
     if (preset != LATENCY_CUSTOM) { c->scaler = SCALER_LANCZOS; c->capture_kbps = 20000; c->pad_encoder = 0; }
-    if (preset == LATENCY_SHARP) { c->capture_height = 720; c->pad_buffer = 1; c->pad_lead_us = 3000; c->pad_kbps = 18000; c->pad_crf = 13; }
-    if (preset == LATENCY_SMOOTH) { c->capture_height = 720; c->pad_buffer = 1; c->pad_lead_us = 3000; c->pad_kbps = 16000; c->pad_crf = 15; }
+    if (preset == LATENCY_SHARP) { c->capture_height = 720; c->capture_kbps = 12000; c->pad_buffer = 1; c->pad_lead_us = 3000; c->pad_kbps = 18000; c->pad_crf = 13; }
+    if (preset == LATENCY_SMOOTH) { c->capture_height = 540; c->pad_buffer = 1; c->pad_lead_us = 3000; c->pad_kbps = 16000; c->pad_crf = 15; }
     if (preset == LATENCY_LOWEST) { c->capture_height = 540; c->pad_buffer = 0; c->pad_lead_us = 7000; c->pad_kbps = 14000; c->pad_crf = 15; }   /* (7 ms:
                                                          late frames 0.42/s against 0.86 at 5 and 0.36 at 9, measured on 4.51) */
 }

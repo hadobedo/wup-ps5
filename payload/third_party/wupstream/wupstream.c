@@ -801,10 +801,14 @@ void wupstream_set_sync(wupstream *w, int sync, int cushion, int lead_us) {
 
 /* wup-ps5: another x264 preset while it runs (the preset can't be reconfigured): a new encoder with the running one's
    rate settings, started with a keyframe (the pad's picture restarts there, one frame) */
+/* The new encoder is opened beside the running one (an open takes a while: under the encoder's lock the frames waited
+   for it), then swapped in between two frames. Its first frame is a keyframe by itself; asking for one more made two
+   in a row, each squeezed into a frame's worth of the rate (a blurred picture, twice). */
 int wupstream_set_encoder(wupstream *w, const char *preset, int aq) {
-    pthread_mutex_lock(&w->enc_mu);                                  /* (the sender encodes under this lock) */
     x264_param_t cur, p;
+    pthread_mutex_lock(&w->enc_mu);                                  /* (the encoder thread encodes under this lock) */
     x264_encoder_parameters(w->enc, &cur);
+    pthread_mutex_unlock(&w->enc_mu);
     pad_params(&p, preset, aq);
     p.i_width = cur.i_width; p.i_height = cur.i_height; p.i_csp = cur.i_csp; p.i_fps_num = cur.i_fps_num; p.i_fps_den = cur.i_fps_den;
     p.rc.i_rc_method = cur.rc.i_rc_method; p.rc.f_rf_constant = cur.rc.f_rf_constant;
@@ -813,8 +817,10 @@ int wupstream_set_encoder(wupstream *w, const char *preset, int aq) {
     extra_params(&p, w->x264_extra);
     x264_param_apply_profile(&p, "high");
     x264_t *e = x264_encoder_open(&p);
-    if (e) { x264_encoder_close(w->enc); w->enc = e; }
+    if (!e) return -1;
+    pthread_mutex_lock(&w->enc_mu);
+    x264_t *old = w->enc; w->enc = e;
     pthread_mutex_unlock(&w->enc_mu);
-    if (e) { pthread_mutex_lock(&w->mu); w->keyframe = 1; w->last_key = 0; pthread_mutex_unlock(&w->mu); }   /* (mu after enc_mu, never inside it) */
-    return e ? 0 : -1;
+    x264_encoder_close(old);
+    return 0;
 }

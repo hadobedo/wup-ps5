@@ -42,9 +42,9 @@ place. Or: `echo quit | nc <ps5-ip> 50002`.
 
 ## Settings & Presets
 
-- **Smooth** (default): 720p capture, 16 Mbit/s, CRF 15, one frame buffered
+- **Smooth** (default): 540p capture, 16 Mbit/s, CRF 15, one frame buffered
 - **Lowest latency:** 540p capture, 14 Mbit/s at CRF 15, nothing buffered
-- **Sharp:** Same as **Smooth** but 18 Mbit/s at CRF 13.
+- **Sharp:** 720p capture, 18 Mbit/s at CRF 13, one frame buffered. For lighter games; fast panning in a busy one can stutter.
 
 The gyro calibrates itself once when you connect; *Gyro* button in the overlay re-calibrates it.
 

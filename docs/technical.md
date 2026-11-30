@@ -39,18 +39,19 @@ Status shows it: `screen sync locked, late frames +600 us from the aim, pad line
 
 | Preset | Capture | Waiting on the pad | Lead | GamePad stream | Feel |
 |---|---|---|---|---|---|
-| Smooth (default) | 720p | 1 frame | 3 ms | 16 Mbit/s, CRF 15 | no glitches; one refresh (16.7 ms) more delay |
+| Smooth (default) | 540p | 1 frame | 3 ms | 16 Mbit/s, CRF 15 | no glitches; one refresh (16.7 ms) more delay |
 | Lowest latency | 540p | none | 7 ms | 14 Mbit/s, CRF 15 | ~13 ms quicker; a frame is added for 15 s whenever the pad stumbles |
-| Sharp | 720p | 1 frame | 3 ms | 18 Mbit/s, CRF 13 | as Smooth, crisper |
+| Sharp | 720p, QP 24/28 | 1 frame | 3 ms | 18 Mbit/s, CRF 13 | crisper; for lighter games |
 
 All three set the Fast encoder (x264 superfast with AQ). In sustained heavy scenes 720p at 20 Mbit/s on Quality went
-over a refresh on 4.51 (decode 13/25 ms, encode 15/19 ms avg/worst), so the presets stay a notch below that.
+over a refresh on 4.51 (decode 13/25 ms, encode 15/19 ms avg/worst), so the presets stay a notch below that. The
+console's 720p is the other limit: 4.51's capture holds a QP, not a rate, and panning in a busy game made frames of up
+to 268 KB that decoded in up to 30 ms (QP 21/25; 23 ms at 24/28). 540p decoded the same scene in 5.6/7.1 ms.
 
 On a good link a GamePad took 20 Mbit/s and frames up to ~38 KB without a loss (measured live, 2026-11-30). On 4.51
-the console's CPU is the limit: at busy scenes 720p costs ~8 ms to decode and scale and the GamePad encode ~8 ms
-(Fast) to ~10 ms (Quality). Since 0.2.0 the two run in parallel (the encoder on its own thread, the sender only sending),
-so each has to fit a refresh, not their sum; 0.1.0 ran them in series and 720p stuttered. Lowest latency stays at 540p,
-as 720p's busiest frames decode in up to ~17 ms and with nothing buffered those come late.
+the console's CPU is the limit: decoding and scaling the capture (540p ~7 ms at busy scenes, 720p ~8 to 30 ms) and the
+GamePad encode (~9 ms on Fast panning a busy game, more on Quality). Since 0.2.0 the two run in parallel (the encoder on
+its own thread, the sender only sending), so each has to fit a refresh, not their sum; 0.1.0 ran them in series.
 
 **Buffer 0 and the spare frame.** The pad's decoder works a few rows ahead of the scan. A frame that lands as a scan
 starts is drawn mid-refresh (tearing, a "rolled" picture); a refresh with nothing queued stops the decoder until a

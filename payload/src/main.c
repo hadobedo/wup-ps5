@@ -195,8 +195,10 @@ static void session(wupstream *w)
             const int en = atomic_exchange(&set_encoder, 0);
             if (en) { cfg.pad_encoder = (en - 1) % 3; oc.encoder = 1; }
             if (oc.encoder) {                                         // (a new x264 with that preset: one keyframe)
+                const double t0 = plat_now();
                 const int rc = wupstream_set_encoder(w, cfg.pad_encoder == 1 ? "veryfast" : "superfast", cfg.pad_encoder != 2);
-                plat_log("encoder: %s%s\n", cfg.pad_encoder == 1 ? "quality" : cfg.pad_encoder == 2 ? "fastest" : "fast", rc ? " (refused: kept the old one)" : "");
+                plat_log("encoder: %s%s (%.0f ms)\n", cfg.pad_encoder == 1 ? "quality" : cfg.pad_encoder == 2 ? "fastest" : "fast",
+                         rc ? " (refused: kept the old one)" : "", (plat_now() - t0) * 1000);
             }
             if (crf || kb || oc.quality) wupstream_set_quality(w, cfg.pad_crf, cfg.pad_kbps);
             // "lowest" (no frame waiting on the pad): when the pad reports a decoder stall or a lost frame, a frame waits

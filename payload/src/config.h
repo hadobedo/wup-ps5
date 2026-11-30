@@ -47,10 +47,10 @@ int config_set(wup_config *c, const char *key, const char *value);
 // missing key added at the end. 0, or < 0.
 int config_save(const wup_config *c, const char *path);
 // A latency preset's values into c (LATENCY_CUSTOM leaves them).
-//   smooth: 720p, 1 frame waiting on the pad, 3 ms lead, 16 Mbit/s, CRF 15: no glitches, a refresh (16.7 ms) more delay
+//   smooth: 540p, 1 frame waiting on the pad, 3 ms lead, 16 Mbit/s, CRF 15: no glitches, a refresh (16.7 ms) more delay
 //   lowest: 540p, none waiting, 7 ms lead, 14 Mbit/s, CRF 15; a late frame: the pad shows the last picture once more
 //           (its spare frame) instead of tearing
-//   sharp:  720p, 1 frame waiting, 3 ms lead, 18 Mbit/s, CRF 13
+//   sharp:  720p at capture QP 24/28 (12000), 1 frame waiting, 3 ms lead, 18 Mbit/s, CRF 13: for lighter games
 // All three set the Fast encoder.
 // With no frame waiting (any preset) the session adds one for 15 s whenever the pad stumbles (a stall, a lost frame,
 // a keyframe it had to ask for).

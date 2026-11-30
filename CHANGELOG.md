@@ -7,12 +7,14 @@
   keyframes, and the send delay climbed to its 30 ms cap. The encoder now has its own thread and its own copy of the
   picture; the sender only sends. A refresh with no new frame gets the all-skip frame instead of a second encode.
 - **Send delay recovers in ~20 s** after a busy stretch (was ~3 minutes), never below what the last 20 s needed.
-- **Presets use the headroom:** Smooth 720p, 16 Mbit/s, CRF 15; Sharp 720p, 18 Mbit/s, CRF 13; Lowest latency 540p,
-  14 Mbit/s, CRF 15. All three set the Fast encoder.
+- **Presets:** Smooth 540p, 16 Mbit/s, CRF 15; Lowest latency 540p, 14 Mbit/s, CRF 15; Sharp 720p (console
+  quality 12 Mbit), 18 Mbit/s, CRF 13, for lighter games. All three set the Fast encoder.
 - **Capture stays at its size after a video mode change** (a game starting, HDR): it came back at 1080p.
 - **Gyro calibrates once:** it recalibrated and announced it every few seconds of play.
 - **Overlay:** holding a button against the end of a row no longer rebuilds the GamePad encoder every 80 ms (the pad
   could drop out).
+- **Encoder switches** open the new encoder beside the running one and send one keyframe (was two, with the frames
+  waiting on the open).
 
 ## 0.1.0
 
