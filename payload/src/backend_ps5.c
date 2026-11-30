@@ -86,7 +86,7 @@ static double tsc_ticks_per_ms(void)
     return (double)(c1 - c0) / ((t1 - t0) * 1000.0);
 }
 
-// ---- firmware 4.xx: Avcap2's video record (wup-ps5, scratch/avcap2-451.md)
+// ---- firmware 4.xx: Avcap2's video record (wup-ps5; how it was found: FW-SUPPORT.md)
 // ProsperoSunshine gives every firmware below 10 the record measured on 9.60 (0x2c0 bytes). On 4.51 its capture service
 // refuses that with 0x81950009: OpenVideo there sends a 0x230-byte record of another layout. 4.51's own Remote Play
 // (NPXS40102, its record built at 0x1b7e40) shows that layout; sceAvcap2OpenVideo is the same code from 4.00 to 4.51.

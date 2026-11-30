@@ -10,7 +10,6 @@ inputs are forwarded as a virtual DualSense.
 **Help me (and [ProsperoSunshine](https://github.com/Darkatek7/ProsperoSunshine)) add support for more firmwares!** Each
 one needs its Avcap2 video record layout and pad input request, read from that firmware's own libraries;
 [FW-SUPPORT.md](FW-SUPPORT.md) is the procedure (point an AI agent at it with your firmware's decrypted files).
-5.xx–8.xx are unsupported for now (no record layout yet).
 
 ## Requirements
 
@@ -66,6 +65,7 @@ setting until the next start. Log: `/data/wup-ps5/log.txt`. Internals: [docs/tec
 - Analog/adaptive triggers, lightbar, speaker and mic aren't mapped. HDR is captured as SDR.
 - Another Avcap2 user (PS VR, a second streamer) blocks the capture; the GamePad keeps working as a controller.
 - After an HDR toggle on the PS5 the GamePad once kept dropping the stream until it was restarted.
+- Occasional GamePad crashes (red screen / kernel panic) are possible; restart the GamePad. Being investigated.
 
 ## Building
 
